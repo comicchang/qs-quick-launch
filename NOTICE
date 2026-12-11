@@ -1,0 +1,9 @@
+QsCameraTile (com.local.qscameratile)
+Copyright 2026 QsCameraTile Contributors
+
+This product is licensed under the Apache License, Version 2.0.
+
+Third-Party & Boundary Notice:
+- Built strictly against standard public Android SDK Quick Settings APIs.
+- This repository distributes no proprietary OEM APKs, private signing keys,
+  or user data.

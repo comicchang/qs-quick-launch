@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 350" width="960" height="350" role="img" aria-label="QsCameraTile v2 Architecture Overview">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="100%" stop-color="#161b22"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b"/>
+    </marker>
+  </defs>
+  <rect width="960" height="350" rx="14" fill="url(#bg)"/>
+  <text x="36" y="42" fill="#f0f6fc" font-family="system-ui, -apple-system, sans-serif" font-size="20" font-weight="700">QsCameraTile v2 — Zero-Root Control Center Quick Launcher</text>
+  <text x="36" y="64" fill="#8b949e" font-family="system-ui, -apple-system, sans-serif" font-size="12">6 on-demand TileService slots · Camera modes &amp; any installed app · Android 14–17 PendingIntent collapse</text>
+
+  <rect x="36" y="96" width="250" height="190" rx="10" fill="#161b22" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="54" y="124" fill="#f59e0b" font-family="system-ui, sans-serif" font-size="14" font-weight="700">1. Multi-Slot Tiles (1–6)</text>
+  <text x="54" y="150" fill="#c9d1d9" font-family="monospace" font-size="11">CameraTile + AppTile2..6</text>
+  <text x="54" y="168" fill="#8b949e" font-family="system-ui, sans-serif" font-size="11">• Slot 1 enabled by default</text>
+  <text x="54" y="186" fill="#8b949e" font-family="system-ui, sans-serif" font-size="11">• Slots 2–6 toggled on demand</text>
+  <text x="54" y="206" fill="#8b949e" font-family="system-ui, sans-serif" font-size="11">• Dynamic label, subtitle &amp; icon</text>
+  <text x="54" y="226" fill="#8b949e" font-family="system-ui, sans-serif" font-size="11">• Long-press → ConfigActivity</text>
+  <text x="54" y="260" fill="#3fb950" font-family="system-ui, sans-serif" font-size="11">✓ One-tap requestAddTileService()</text>
+
+  <line x1="286" y1="190" x2="344" y2="190" stroke="#f59e0b" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="352" y="96" width="268" height="190" rx="10" fill="#161b22" stroke="#388bfd" stroke-width="1.5"/>
+  <text x="370" y="124" fill="#58a6ff" font-family="system-ui, sans-serif" font-size="14" font-weight="700">2. LaunchRouter</text>
+  <text x="370" y="150" fill="#c9d1d9" font-family="monospace" font-size="11">Camera Modes (4):</text>
+  <text x="370" y="168" fill="#8b949e" font-family="system-ui, sans-serif" font-size="11">• STILL / VIDEO / SELFIE / MIUI</text>
+  <text x="370" y="186" fill="#8b949e" font-family="system-ui, sans-serif" font-size="11">• Lockscreen secure camera path</text>
+  <text x="370" y="210" fill="#c9d1d9" font-family="monospace" font-size="11">Arbitrary App Mode (APP):</text>
+  <text x="370" y="228" fill="#8b949e" font-family="system-ui, sans-serif" font-size="11">• getLaunchIntentForPackage(pkg)</text>
+  <text x="370" y="260" fill="#3fb950" font-family="system-ui, sans-serif" font-size="11">✓ Pure Java · JVM unit tested</text>
+
+  <line x1="620" y1="190" x2="678" y2="190" stroke="#f59e0b" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="686" y="96" width="238" height="190" rx="10" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text x="704" y="124" fill="#3fb950" font-family="system-ui, sans-serif" font-size="14" font-weight="700">3. Safe Shade Collapse</text>
+  <text x="704" y="150" fill="#c9d1d9" font-family="monospace" font-size="11">API 34+ (Android 14–17)</text>
+  <text x="704" y="168" fill="#8b949e" font-family="system-ui, sans-serif" font-size="11">• PendingIntent (IMMUTABLE)</text>
+  <text x="704" y="186" fill="#8b949e" font-family="system-ui, sans-serif" font-size="11">• startActivityAndCollapse(pi)</text>
+  <text x="704" y="214" fill="#c9d1d9" font-family="monospace" font-size="11">Lockscreen Guard</text>
+  <text x="704" y="232" fill="#8b949e" font-family="system-ui, sans-serif" font-size="11">• unlockAndRun() for apps</text>
+  <text x="704" y="260" fill="#58a6ff" font-family="system-ui, sans-serif" font-size="11">✓ Zero root · Zero bg drain</text>
+
+  <text x="36" y="322" fill="#6e7681" font-family="system-ui, sans-serif" font-size="11">See docs/RESEARCH.md for open-source alternatives survey &amp; HyperOS Control Center architecture analysis.</text>
+</svg>

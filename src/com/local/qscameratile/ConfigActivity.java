@@ -1,0 +1,545 @@
+package com.local.qscameratile;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.app.StatusBarManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Icon;
+import android.os.Build;
+import android.os.Bundle;
+import android.service.quicksettings.TileService;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.CompoundButton;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.Collator;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * 控制中心快捷启动配置页（深色圆角卡片风格）：
+ * - 管理 6 个独立控制中心快捷按钮槽位（槽位 1 默认预置为相机，槽位 2~6 绑定应用后按需启用）。
+ * - 响应桌面启动与控制中心长按磁贴（ACTION_QS_TILE_PREFERENCES）。
+ */
+public class ConfigActivity extends Activity {
+
+    private HyperUi ui;
+    private LinearLayout mSlotsContainer;
+    private Switch mSecureSwitch;
+    private List<AppOption> mCachedApps;
+
+    private static final class AppOption {
+        final String mode;
+        final String pkg;
+        final String label;
+        final String labelLower;
+        final String pkgLower;
+        final Drawable icon;
+
+        AppOption(String mode, String pkg, String label, Drawable icon) {
+            this.mode = mode;
+            this.pkg = pkg != null ? pkg : "";
+            this.label = label != null ? label : "";
+            this.labelLower = this.label.toLowerCase(Locale.ROOT);
+            this.pkgLower = this.pkg.toLowerCase(Locale.ROOT);
+            this.icon = icon;
+        }
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        ui = HyperUi.of(this);
+        ui.applyWindow(this);
+        buildUi();
+        renderSlots();
+    }
+
+    private void buildUi() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(ui.bg);
+        page.setPadding(dp(16), dp(20), dp(16), dp(28));
+
+        // HyperOS 大标题 + 主题切换 + 零 Root 胶囊
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleBox = new LinearLayout(this);
+        titleBox.setOrientation(LinearLayout.VERTICAL);
+        titleBox.addView(makeText("控制中心快捷启动", 26, ui.text, true));
+        TextView sub = makeText("零 Root · 锁屏安全相机 + 最多 6 个任意应用按钮", 12, ui.muted, false);
+        sub.setPadding(0, dp(3), 0, 0);
+        titleBox.addView(sub);
+        header.addView(titleBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView themeBtn = ui.pill("主题：" + HyperUi.themeModeLabel(this), ui.surface, ui.text);
+        themeBtn.setOnClickListener(v -> {
+            HyperUi.cycleThemeMode(this);
+            recreate();
+        });
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.rightMargin = dp(6);
+        header.addView(themeBtn, tlp);
+
+        header.addView(ui.pill("零 Root", ui.accent, Color.WHITE));
+        page.addView(header, lpMatchWrap(0, dp(12)));
+
+        // 3 步引导卡片
+        LinearLayout guideCard = makeCard();
+        guideCard.addView(makeText(
+                "3 步上手：1. 槽位 1 默认已配相机  2. 点槽位 2~6 选择任意应用后自动激活  3. 点「添加到控制中心」一键放入；长按磁贴可随时换绑。",
+                12, ui.muted, false));
+        page.addView(guideCard, lpMatchWrap(0, dp(4)));
+
+        // 分组：通用选项
+        page.addView(ui.sectionHeader("通用选项"));
+        LinearLayout optCard = ui.card();
+        SharedPreferences prefs = getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE);
+        mSecureSwitch = new Switch(this);
+        mSecureSwitch.setChecked(prefs.getBoolean(CameraTileService.KEY_SECURE_LOCKSCREEN, true));
+        mSecureSwitch.setOnCheckedChangeListener((b, isChecked) ->
+                getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE)
+                        .edit().putBoolean(CameraTileService.KEY_SECURE_LOCKSCREEN, isChecked).apply());
+        optCard.addView(ui.switchRow("📷", ui.accent,
+                "锁屏下拉免解锁直接拍照",
+                "仅对相机模式生效；普通应用在解锁后自动拉起", mSecureSwitch));
+        page.addView(optCard, lpMatchWrap(0, dp(4)));
+
+        // 分组：6 个槽位
+        page.addView(ui.sectionHeader("控制中心快捷按钮槽位（最多 6 个，按需激活）"));
+        LinearLayout slotsCard = makeCard();
+        mSlotsContainer = new LinearLayout(this);
+        mSlotsContainer.setOrientation(LinearLayout.VERTICAL);
+        slotsCard.addView(mSlotsContainer);
+        page.addView(slotsCard);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(ui.bg);
+        scroll.addView(page);
+        setContentView(scroll);
+    }
+
+    private void renderSlots() {
+        mSlotsContainer.removeAllViews();
+        SharedPreferences prefs = getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE);
+        PackageManager pm = getPackageManager();
+
+        for (int slot = 1; slot <= CameraTileService.MAX_SLOTS; slot++) {
+            final int slotIndex = slot;
+            boolean configured = CameraTileService.isSlotConfigured(prefs, slot);
+            String mode = prefs.getString(CameraTileService.keyMode(slot), slot == 1 ? LaunchRouter.MODE_STILL : "");
+            String pkg = prefs.getString(CameraTileService.keyPkg(slot), "");
+            String label = CameraTileService.getSlotLabel(prefs, slot);
+
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(dp(12), dp(12), dp(12), dp(12));
+            item.setBackground(rounded(ui.surface, 0, 14));
+
+            // 第一行：图标 + 标题/说明 + 状态标签
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+
+            ImageView iconView = new ImageView(this);
+            iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            Drawable appDrawable = null;
+            if (configured && LaunchRouter.MODE_APP.equals(mode) && !TextUtils.isEmpty(pkg)) {
+                try {
+                    appDrawable = pm.getApplicationIcon(pkg);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (appDrawable != null) {
+                iconView.setImageDrawable(appDrawable);
+            } else {
+                iconView.setImageResource(LaunchRouter.isCameraMode(mode) && configured
+                        ? R.drawable.ic_qs_camera
+                        : R.drawable.ic_qs_app);
+            }
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(34), dp(34));
+            ilp.rightMargin = dp(10);
+            top.addView(iconView, ilp);
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.addView(makeText("槽位 " + slot + " · " + label, 15, ui.text, true));
+            String detail;
+            if (!configured) {
+                detail = "未绑定（已隐藏，不会出现在控制中心列表）";
+            } else if (LaunchRouter.MODE_APP.equals(mode)) {
+                detail = "启动应用：" + pkg;
+            } else {
+                detail = "相机模式：" + LaunchRouter.modeDisplayLabel(mode);
+            }
+            TextView detailTv = makeText(detail, 11, ui.muted, false);
+            detailTv.setPadding(0, dp(2), 0, 0);
+            info.addView(detailTv);
+            top.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView stateChip = ui.pill(configured ? "已启用" : "未启用",
+                    configured ? ui.green : ui.card,
+                    configured ? Color.WHITE : ui.muted);
+            top.addView(stateChip);
+            item.addView(top, lpMatchWrap(0, dp(10)));
+
+            // 第二行：操作按钮
+            LinearLayout btns = new LinearLayout(this);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+
+            TextView pickBtn = makeSmallButton(configured ? "更换绑定" : "选择应用/相机",
+                    configured ? ui.card : ui.accent,
+                    configured ? ui.text : Color.WHITE);
+            pickBtn.setOnClickListener(v -> showPickerDialog(slotIndex));
+            LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            b1.rightMargin = dp(6);
+            btns.addView(pickBtn, b1);
+
+            if (configured) {
+                TextView addBtn = makeSmallButton("添加到控制中心", ui.accent, Color.WHITE);
+                addBtn.setOnClickListener(v -> requestAddTileForSlot(slotIndex));
+                LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f);
+                b2.rightMargin = dp(6);
+                btns.addView(addBtn, b2);
+
+                TextView thirdBtn = makeSmallButton(slotIndex == 1 ? "测试" : "清空", ui.card, ui.text);
+                thirdBtn.setOnClickListener(v -> {
+                    if (slotIndex == 1) testLaunchSlot(1);
+                    else clearSlot(slotIndex);
+                });
+                LinearLayout.LayoutParams b3 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f);
+                btns.addView(thirdBtn, b3);
+            }
+            item.addView(btns);
+
+            mSlotsContainer.addView(item, lpMatchWrap(0, slot < CameraTileService.MAX_SLOTS ? dp(10) : 0));
+        }
+    }
+
+    private void showPickerDialog(final int slot) {
+        final Dialog dialog = new Dialog(this);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.requestFeature(Window.FEATURE_NO_TITLE);
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(16), dp(16), dp(14));
+        box.setBackground(rounded(ui.card, ui.divider, 18));
+
+        box.addView(makeText("为槽位 " + slot + " 选择快捷目标", 17, ui.text, true), lpMatchWrap(0, dp(10)));
+
+        EditText search = new EditText(this);
+        search.setHint("搜索已安装应用名称或包名…");
+        search.setHintTextColor(ui.muted);
+        search.setTextColor(ui.text);
+        search.setTextSize(14);
+        search.setSingleLine(true);
+        search.setPadding(dp(12), dp(9), dp(12), dp(9));
+        search.setBackground(rounded(ui.surface, 0, 10));
+        box.addView(search, lpMatchWrap(0, dp(10)));
+
+        final LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+
+        final List<AppOption> allOptions = buildPickerOptions();
+        final List<View> optionViews = new ArrayList<>(allOptions.size());
+        for (final AppOption opt : allOptions) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(9), dp(10), dp(9));
+            row.setBackground(rounded(ui.surface, 0, 10));
+
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            if (opt.icon != null) {
+                iv.setImageDrawable(opt.icon);
+            } else {
+                iv.setImageResource(LaunchRouter.isCameraMode(opt.mode)
+                        ? R.drawable.ic_qs_camera
+                        : R.drawable.ic_qs_app);
+            }
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(30), dp(30));
+            ilp.rightMargin = dp(10);
+            row.addView(iv, ilp);
+
+            LinearLayout txt = new LinearLayout(this);
+            txt.setOrientation(LinearLayout.VERTICAL);
+            txt.addView(makeText(opt.label, 14, ui.text, true));
+            String subText = LaunchRouter.MODE_APP.equals(opt.mode)
+                    ? opt.pkg
+                    : ("相机快捷模式 · " + LaunchRouter.modeDisplayLabel(opt.mode));
+            txt.addView(makeText(subText, 11, ui.muted, false));
+            row.addView(txt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    bindSlot(slot, opt);
+                    dialog.dismiss();
+                }
+            });
+            listBox.addView(row, lpMatchWrap(0, dp(6)));
+            optionViews.add(row);
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(listBox);
+        box.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360)));
+
+        TextView closeBtn = makeSmallButton("取消", ui.surface, ui.muted);
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        box.addView(closeBtn, lpMatchWrap(dp(10), 0));
+
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String q = s == null ? "" : s.toString().trim().toLowerCase(Locale.ROOT);
+                for (int i = 0; i < allOptions.size(); i++) {
+                    AppOption o = allOptions.get(i);
+                    boolean match = q.isEmpty() || o.labelLower.contains(q) || o.pkgLower.contains(q);
+                    optionViews.get(i).setVisibility(match ? View.VISIBLE : View.GONE);
+                }
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+
+        dialog.setContentView(box);
+        if (w != null) {
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setDimAmount(0.65f);
+        }
+        dialog.show();
+    }
+
+    private List<AppOption> buildPickerOptions() {
+        List<AppOption> result = new ArrayList<>();
+        // 顶部固定 4 个常用相机快捷动作
+        result.add(new AppOption(LaunchRouter.MODE_STILL, "", "相机 · 默认拍照", null));
+        result.add(new AppOption(LaunchRouter.MODE_VIDEO, "", "相机 · 直接录像", null));
+        result.add(new AppOption(LaunchRouter.MODE_SELFIE, "", "相机 · 前置自拍", null));
+        result.add(new AppOption(LaunchRouter.MODE_MIUI_DIRECT, LaunchRouter.PKG_MIUI_CAMERA, "相机 · 直达小米相机", null));
+
+        if (mCachedApps == null) {
+            mCachedApps = loadInstalledApps();
+        }
+        result.addAll(mCachedApps);
+        return result;
+    }
+
+    private List<AppOption> loadInstalledApps() {
+        PackageManager pm = getPackageManager();
+        Map<String, AppOption> map = new LinkedHashMap<>();
+        try {
+            Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> list = pm.queryIntentActivities(query, 0);
+            if (list != null) {
+                for (ResolveInfo ri : list) {
+                    if (ri.activityInfo == null || ri.activityInfo.packageName == null) continue;
+                    String pkg = ri.activityInfo.packageName;
+                    if (getPackageName().equals(pkg) || map.containsKey(pkg)) continue;
+                    CharSequence cs = ri.loadLabel(pm);
+                    String label = TextUtils.isEmpty(cs) ? pkg : cs.toString();
+                    Drawable icon = null;
+                    try {
+                        icon = ri.loadIcon(pm);
+                    } catch (Throwable ignored) {
+                    }
+                    map.put(pkg, new AppOption(LaunchRouter.MODE_APP, pkg, label, icon));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        List<AppOption> out = new ArrayList<>(map.values());
+        final Collator collator = Collator.getInstance();
+        Collections.sort(out, new Comparator<AppOption>() {
+            @Override
+            public int compare(AppOption a, AppOption b) {
+                int c = collator.compare(a.label, b.label);
+                return c != 0 ? c : a.pkg.compareTo(b.pkg);
+            }
+        });
+        return out;
+    }
+
+    private void bindSlot(int slot, AppOption opt) {
+        String tileLabel = LaunchRouter.isCameraMode(opt.mode) ? "相机" : opt.label;
+        getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(CameraTileService.keyMode(slot), opt.mode)
+                .putString(CameraTileService.keyPkg(slot), opt.pkg)
+                .putString(CameraTileService.keyLabel(slot), tileLabel)
+                .apply();
+        setTileComponentEnabled(slot, true);
+        requestTileRefresh(slot);
+        renderSlots();
+        Toast.makeText(this, "槽位 " + slot + " 已绑定：" + tileLabel + "，可点击「添加到控制中心」", Toast.LENGTH_SHORT).show();
+    }
+
+    private void clearSlot(int slot) {
+        if (slot <= 1) return;
+        getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove(CameraTileService.keyMode(slot))
+                .remove(CameraTileService.keyPkg(slot))
+                .remove(CameraTileService.keyLabel(slot))
+                .apply();
+        setTileComponentEnabled(slot, false);
+        renderSlots();
+        Toast.makeText(this, "槽位 " + slot + " 已清空并隐藏", Toast.LENGTH_SHORT).show();
+    }
+
+    private void setTileComponentEnabled(int slot, boolean enabled) {
+        try {
+            ComponentName cn = new ComponentName(this, CameraTileService.serviceClassForSlot(slot));
+            getPackageManager().setComponentEnabledSetting(
+                    cn,
+                    enabled ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                            : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void requestTileRefresh(int slot) {
+        try {
+            TileService.requestListeningState(this, new ComponentName(this, CameraTileService.serviceClassForSlot(slot)));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void testLaunchSlot(int slot) {
+        SharedPreferences prefs = getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE);
+        String mode = prefs.getString(CameraTileService.keyMode(slot), LaunchRouter.MODE_STILL);
+        String pkg = prefs.getString(CameraTileService.keyPkg(slot), "");
+        LaunchRouter.LaunchSpec spec = LaunchRouter.resolve(mode, pkg, false, true);
+        try {
+            Intent i = CameraTileService.buildLaunchIntent(this, spec);
+            if (i != null) {
+                startActivity(i);
+            } else {
+                Toast.makeText(this, "无法找到目标应用", Toast.LENGTH_SHORT).show();
+            }
+        } catch (Throwable t) {
+            Toast.makeText(this, "拉起失败: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void requestAddTileForSlot(int slot) {
+        SharedPreferences prefs = getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE);
+        String mode = prefs.getString(CameraTileService.keyMode(slot), LaunchRouter.MODE_STILL);
+        final String label = CameraTileService.getSlotLabel(prefs, slot);
+        int iconRes = LaunchRouter.isCameraMode(mode) ? R.drawable.ic_qs_camera : R.drawable.ic_qs_app;
+
+        if (Build.VERSION.SDK_INT < 33) {
+            Toast.makeText(this, "请下拉控制中心 -> 点编辑 -> 手动拖入「" + label + "」", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            StatusBarManager sbm = getSystemService(StatusBarManager.class);
+            if (sbm == null) {
+                Toast.makeText(this, "请在控制中心编辑页手动拖入「" + label + "」", Toast.LENGTH_LONG).show();
+                return;
+            }
+            sbm.requestAddTileService(
+                    new ComponentName(this, CameraTileService.serviceClassForSlot(slot)),
+                    label,
+                    Icon.createWithResource(this, iconRes),
+                    getMainExecutor(),
+                    new Consumer<Integer>() {
+                        @Override
+                        public void accept(Integer code) {
+                            if (code == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED) {
+                                Toast.makeText(ConfigActivity.this, "已将「" + label + "」添加到控制中心！", Toast.LENGTH_SHORT).show();
+                            } else if (code == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
+                                Toast.makeText(ConfigActivity.this, "控制中心中已存在「" + label + "」", Toast.LENGTH_SHORT).show();
+                            } else {
+                                Toast.makeText(ConfigActivity.this, "未添加（也可在控制中心编辑页手动拖入）", Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
+        } catch (Throwable t) {
+            Toast.makeText(this, "请求弹窗失败，请在控制中心编辑页手动添加", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private LinearLayout makeCard() {
+        LinearLayout card = ui.card();
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        return card;
+    }
+
+    private TextView makeSmallButton(String label, int bgColor, int fgColor) {
+        TextView tv = makeText(label, 12, fgColor, true);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(8), dp(9), dp(8), dp(9));
+        tv.setBackground(rounded(bgColor, 0, 10));
+        return tv;
+    }
+
+    private TextView makeText(String text, float sp, int color, boolean bold) {
+        return ui.text(text, sp, color, bold);
+    }
+
+    private GradientDrawable rounded(int fill, int stroke, int radiusDp) {
+        return ui.rounded(fill, stroke, radiusDp);
+    }
+
+    private LinearLayout.LayoutParams lpMatchWrap(int top, int bottom) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = top;
+        lp.bottomMargin = bottom;
+        return lp;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}
