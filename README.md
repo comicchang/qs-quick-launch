@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/icon.svg" width="84" height="84" alt="QsQuickLaunch Icon" />
+
 # qs-quick-launch（控制中心快捷启动）
 
 **零 Root、零 Xposed、仅 25 KB：在控制中心添加「锁屏安全相机」和最多 6 个任意已安装应用的快捷启动按钮**

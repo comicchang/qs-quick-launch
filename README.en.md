@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/icon.svg" width="84" height="84" alt="QsQuickLaunch Icon" />
+
 # qs-quick-launch (Control Center Quick Launch)
 
 **Zero-root, ~25 KB Quick Settings launcher for Android & Xiaomi HyperOS — up to 6 on-demand tiles for instant lockscreen camera capture or launching any installed app.**
