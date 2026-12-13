@@ -1,4 +1,4 @@
-package com.local.qscameratile;
+package com.ooxxcc.qscameratile;
 
 import android.app.Activity;
 import android.content.Context;

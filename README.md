@@ -66,9 +66,9 @@ Android 公开的第三方 `TileService` 接口只能放进控制中心下方的
 
 | 路径 | 用途 |
 |---|---|
-| `src/com/local/qscameratile/LaunchRouter.java` | 纯 Java 路由决策器（锁屏安全相机 / 4 种相机模式 / 任意 App 模式，可 JVM 直测） |
-| `src/com/local/qscameratile/CameraTileService.java` | 槽位 1 及多槽位共享基类（`AppTile2Service`–`AppTile6Service` 继承） |
-| `src/com/local/qscameratile/ConfigActivity.java` | 深色卡片 6 槽位配置页 + 可搜索应用选择器 + 一键添加磁贴 |
+| `src/com/ooxxcc/qscameratile/LaunchRouter.java` | 纯 Java 路由决策器（锁屏安全相机 / 4 种相机模式 / 任意 App 模式，可 JVM 直测） |
+| `src/com/ooxxcc/qscameratile/CameraTileService.java` | 槽位 1 及多槽位共享基类（`AppTile2Service`–`AppTile6Service` 继承） |
+| `src/com/ooxxcc/qscameratile/ConfigActivity.java` | 深色卡片 6 槽位配置页 + 可搜索应用选择器 + 一键添加磁贴 |
 | `docs/RESEARCH.md` | Android & HyperOS 控制中心架构分析与社区开源方案调研 |
 | `tests/LaunchRouterTest.java` | 路由逻辑行为单元测试（4 组） |
 | `tests/test_repo_hygiene.py` | 脱敏、二进制白名单与 `inject_dex.py` 自动化门禁 |

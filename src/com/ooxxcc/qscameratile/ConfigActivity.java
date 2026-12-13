@@ -1,4 +1,4 @@
-package com.local.qscameratile;
+package com.ooxxcc.qscameratile;
 
 import android.app.Activity;
 import android.app.Dialog;
@@ -55,6 +55,7 @@ public class ConfigActivity extends Activity {
     private LinearLayout mSlotsContainer;
     private Switch mSecureSwitch;
     private List<AppOption> mCachedApps;
+    private String mAppLoadError;
 
     private static final class AppOption {
         final String mode;
@@ -81,6 +82,22 @@ public class ConfigActivity extends Activity {
         ui.applyWindow(this);
         buildUi();
         renderSlots();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 每次返回页面清掉应用列表缓存并重绘槽位，及时反映应用安装/卸载变化
+        mCachedApps = null;
+        if (mSlotsContainer != null) {
+            renderSlots();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        mCachedApps = null;
+        super.onDestroy();
     }
 
     private void buildUi() {
@@ -132,7 +149,7 @@ public class ConfigActivity extends Activity {
                         .edit().putBoolean(CameraTileService.KEY_SECURE_LOCKSCREEN, isChecked).apply());
         optCard.addView(ui.switchRow("📷", ui.accent,
                 "锁屏下拉免解锁直接拍照",
-                "仅对相机模式生效；普通应用在解锁后自动拉起", mSecureSwitch));
+                "仅对拍照/自拍/小米相机生效；录像与普通应用需先解锁", mSecureSwitch));
         page.addView(optCard, lpMatchWrap(0, dp(4)));
 
         // 分组：6 个槽位
@@ -194,21 +211,26 @@ public class ConfigActivity extends Activity {
             LinearLayout info = new LinearLayout(this);
             info.setOrientation(LinearLayout.VERTICAL);
             info.addView(makeText("槽位 " + slot + " · " + label, 15, ui.text, true));
+            boolean appMissing = configured && LaunchRouter.MODE_APP.equals(mode)
+                    && (TextUtils.isEmpty(pkg) || pm.getLaunchIntentForPackage(pkg) == null);
             String detail;
             if (!configured) {
                 detail = "未绑定（已隐藏，不会出现在控制中心列表）";
+            } else if (appMissing) {
+                detail = "目标应用已卸载或不可启动：" + pkg;
             } else if (LaunchRouter.MODE_APP.equals(mode)) {
                 detail = "启动应用：" + pkg;
             } else {
                 detail = "相机模式：" + LaunchRouter.modeDisplayLabel(mode);
             }
-            TextView detailTv = makeText(detail, 11, ui.muted, false);
+            TextView detailTv = makeText(detail, 11, appMissing ? ui.amber : ui.muted, false);
             detailTv.setPadding(0, dp(2), 0, 0);
             info.addView(detailTv);
             top.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-            TextView stateChip = ui.pill(configured ? "已启用" : "未启用",
-                    configured ? ui.green : ui.card,
+            TextView stateChip = ui.pill(
+                    !configured ? "未启用" : (appMissing ? "已失效" : "已启用"),
+                    !configured ? ui.card : (appMissing ? ui.amber : ui.green),
                     configured ? Color.WHITE : ui.muted);
             top.addView(stateChip);
             item.addView(top, lpMatchWrap(0, dp(10)));
@@ -232,13 +254,18 @@ public class ConfigActivity extends Activity {
                 b2.rightMargin = dp(6);
                 btns.addView(addBtn, b2);
 
-                TextView thirdBtn = makeSmallButton(slotIndex == 1 ? "测试" : "清空", ui.card, ui.text);
-                thirdBtn.setOnClickListener(v -> {
-                    if (slotIndex == 1) testLaunchSlot(1);
-                    else clearSlot(slotIndex);
-                });
-                LinearLayout.LayoutParams b3 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f);
-                btns.addView(thirdBtn, b3);
+                TextView testBtn = makeSmallButton("测试", ui.card, ui.text);
+                testBtn.setOnClickListener(v -> testLaunchSlot(slotIndex));
+                LinearLayout.LayoutParams b3 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.65f);
+                if (slotIndex > 1) b3.rightMargin = dp(6);
+                btns.addView(testBtn, b3);
+
+                if (slotIndex > 1) {
+                    TextView clearBtn = makeSmallButton("清空", ui.card, ui.muted);
+                    clearBtn.setOnClickListener(v -> clearSlot(slotIndex));
+                    LinearLayout.LayoutParams b4 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.65f);
+                    btns.addView(clearBtn, b4);
+                }
             }
             item.addView(btns);
 
@@ -275,6 +302,17 @@ public class ConfigActivity extends Activity {
         listBox.setOrientation(LinearLayout.VERTICAL);
 
         final List<AppOption> allOptions = buildPickerOptions();
+        if (!TextUtils.isEmpty(mAppLoadError)) {
+            TextView errTv = makeText("读取已安装应用失败：" + mAppLoadError + "（点此重试）", 12, ui.amber, false);
+            errTv.setPadding(dp(10), dp(8), dp(10), dp(8));
+            errTv.setBackground(rounded(ui.surface, 0, 10));
+            errTv.setOnClickListener(v -> {
+                mCachedApps = null;
+                dialog.dismiss();
+                showPickerDialog(slot);
+            });
+            box.addView(errTv, lpMatchWrap(0, dp(8)));
+        }
         final List<View> optionViews = new ArrayList<>(allOptions.size());
         for (final AppOption opt : allOptions) {
             LinearLayout row = new LinearLayout(this);
@@ -373,6 +411,7 @@ public class ConfigActivity extends Activity {
     }
 
     private List<AppOption> loadInstalledApps() {
+        mAppLoadError = null;
         PackageManager pm = getPackageManager();
         Map<String, AppOption> map = new LinkedHashMap<>();
         try {
@@ -393,7 +432,8 @@ public class ConfigActivity extends Activity {
                     map.put(pkg, new AppOption(LaunchRouter.MODE_APP, pkg, label, icon));
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            mAppLoadError = t.getClass().getSimpleName();
         }
         List<AppOption> out = new ArrayList<>(map.values());
         final Collator collator = Collator.getInstance();
@@ -408,7 +448,9 @@ public class ConfigActivity extends Activity {
     }
 
     private void bindSlot(int slot, AppOption opt) {
-        String tileLabel = LaunchRouter.isCameraMode(opt.mode) ? "相机" : opt.label;
+        String tileLabel = LaunchRouter.isCameraMode(opt.mode)
+                ? CameraTileService.defaultCameraLabel(opt.mode, slot)
+                : opt.label;
         getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(CameraTileService.keyMode(slot), opt.mode)

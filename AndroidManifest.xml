@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.local.qscameratile"
+    package="com.ooxxcc.qscameratile"
     android:versionCode="2"
     android:versionName="2.0">
 
@@ -23,7 +23,7 @@
         android:roundIcon="@mipmap/ic_launcher">
 
         <activity
-            android:name="com.local.qscameratile.ConfigActivity"
+            android:name="com.ooxxcc.qscameratile.ConfigActivity"
             android:exported="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
             <intent-filter>
@@ -38,7 +38,7 @@
 
         <!-- 槽位 1：默认启用，预置为“相机”（支持锁屏免解锁安全直拍，也可改绑任意应用） -->
         <service
-            android:name="com.local.qscameratile.CameraTileService"
+            android:name="com.ooxxcc.qscameratile.CameraTileService"
             android:exported="true"
             android:icon="@drawable/ic_qs_camera"
             android:label="相机"
@@ -52,7 +52,7 @@
 
         <!-- 槽位 2~6：默认隐藏不污染控制中心，绑定应用后自动启用 -->
         <service
-            android:name="com.local.qscameratile.AppTile2Service"
+            android:name="com.ooxxcc.qscameratile.AppTile2Service"
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_qs_app"
@@ -66,7 +66,7 @@
         </service>
 
         <service
-            android:name="com.local.qscameratile.AppTile3Service"
+            android:name="com.ooxxcc.qscameratile.AppTile3Service"
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_qs_app"
@@ -80,7 +80,7 @@
         </service>
 
         <service
-            android:name="com.local.qscameratile.AppTile4Service"
+            android:name="com.ooxxcc.qscameratile.AppTile4Service"
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_qs_app"
@@ -94,7 +94,7 @@
         </service>
 
         <service
-            android:name="com.local.qscameratile.AppTile5Service"
+            android:name="com.ooxxcc.qscameratile.AppTile5Service"
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_qs_app"
@@ -108,7 +108,7 @@
         </service>
 
         <service
-            android:name="com.local.qscameratile.AppTile6Service"
+            android:name="com.ooxxcc.qscameratile.AppTile6Service"
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_qs_app"

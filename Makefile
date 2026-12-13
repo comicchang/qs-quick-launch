@@ -7,8 +7,8 @@ check: test-java test-unit test-immunity docs-check
 
 test-java:
 	@mkdir -p out/test-classes
-	@javac --release 11 -d out/test-classes src/com/local/qscameratile/LaunchRouter.java tests/LaunchRouterTest.java
-	@java -cp out/test-classes com.local.qscameratile.LaunchRouterTest
+	@javac --release 11 -d out/test-classes src/com/ooxxcc/qscameratile/LaunchRouter.java tests/LaunchRouterTest.java
+	@java -cp out/test-classes com.ooxxcc.qscameratile.LaunchRouterTest
 
 test-unit:
 	python3 -m unittest discover -s tests -p "test_*.py" -v

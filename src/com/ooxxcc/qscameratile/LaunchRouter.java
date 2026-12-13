@@ -1,4 +1,4 @@
-package com.local.qscameratile;
+package com.ooxxcc.qscameratile;
 
 /**
  * 纯 Java 控制中心快捷启动路由决策器（无 Android 依赖，便于单元测试）：
@@ -77,7 +77,8 @@ public final class LaunchRouter {
             mode = MODE_STILL;
         }
 
-        if (isDeviceLocked && allowSecureLockscreen) {
+        // 锁屏安全直拍仅针对拍照类模式；录像模式需先解锁，避免录像磁贴静默降级为拍照
+        if (isDeviceLocked && allowSecureLockscreen && !MODE_VIDEO.equals(mode)) {
             String pkg = MODE_MIUI_DIRECT.equals(mode) ? PKG_MIUI_CAMERA : null;
             boolean front = MODE_SELFIE.equals(mode);
             return new LaunchSpec(false, ACTION_STILL_SECURE, pkg, front, false);

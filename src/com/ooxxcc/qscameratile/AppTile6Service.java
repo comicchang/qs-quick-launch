@@ -1,4 +1,4 @@
-package com.local.qscameratile;
+package com.ooxxcc.qscameratile;
 
 public class AppTile6Service extends CameraTileService {
     @Override

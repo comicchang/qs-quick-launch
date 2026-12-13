@@ -1,4 +1,4 @@
-package com.local.qscameratile;
+package com.ooxxcc.qscameratile;
 
 /**
  * LaunchRouter 行为契约单元测试（纯 JVM 运行）。
@@ -46,6 +46,22 @@ public final class LaunchRouterTest {
         LaunchRouter.LaunchSpec lockedNoSecure = LaunchRouter.resolve(LaunchRouter.MODE_VIDEO, true, false);
         assertTrue(LaunchRouter.ACTION_VIDEO.equals(lockedNoSecure.action) && lockedNoSecure.requiresUnlock,
                 "Locked + !allowSecure must require unlock");
+
+        // 回归：锁屏+安全直拍开启时，录像模式不得静默退化为拍照，必须要求解锁并走 ACTION_VIDEO
+        LaunchRouter.LaunchSpec lockedVideoSecure = LaunchRouter.resolve(LaunchRouter.MODE_VIDEO, true, true);
+        assertTrue(LaunchRouter.ACTION_VIDEO.equals(lockedVideoSecure.action) && lockedVideoSecure.requiresUnlock,
+                "Locked + allowSecure + VIDEO must require unlock and keep ACTION_VIDEO");
+
+        LaunchRouter.LaunchSpec lockedSelfieSecure = LaunchRouter.resolve(LaunchRouter.MODE_SELFIE, true, true);
+        assertTrue(LaunchRouter.ACTION_STILL_SECURE.equals(lockedSelfieSecure.action)
+                        && lockedSelfieSecure.frontCamera && !lockedSelfieSecure.requiresUnlock,
+                "Locked + allowSecure + SELFIE should use secure still with frontCamera=true");
+
+        LaunchRouter.LaunchSpec lockedMiuiSecure = LaunchRouter.resolve(LaunchRouter.MODE_MIUI_DIRECT, true, true);
+        assertTrue(LaunchRouter.ACTION_STILL_SECURE.equals(lockedMiuiSecure.action)
+                        && LaunchRouter.PKG_MIUI_CAMERA.equals(lockedMiuiSecure.targetPackage)
+                        && !lockedMiuiSecure.requiresUnlock,
+                "Locked + allowSecure + MIUI_DIRECT should preserve MIUI camera package");
         sPassed++;
     }
 

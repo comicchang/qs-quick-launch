@@ -1,4 +1,4 @@
-package com.local.qscameratile;
+package com.ooxxcc.qscameratile;
 
 import android.app.PendingIntent;
 import android.content.Context;
@@ -66,7 +66,15 @@ public class CameraTileService extends TileService {
         if (!TextUtils.isEmpty(custom)) return custom;
         String mode = prefs.getString(keyMode(slot), slot == 1 ? LaunchRouter.MODE_STILL : "");
         if (TextUtils.isEmpty(mode)) return "空槽位 " + slot;
-        return LaunchRouter.isCameraMode(mode) ? "相机" : "快捷应用 " + slot;
+        return defaultCameraLabel(mode, slot);
+    }
+
+    public static String defaultCameraLabel(String mode, int slot) {
+        if (!LaunchRouter.isCameraMode(mode)) return "快捷应用 " + slot;
+        String norm = LaunchRouter.normalizeMode(mode);
+        if (LaunchRouter.MODE_MIUI_DIRECT.equals(norm)) return "小米相机";
+        if (LaunchRouter.MODE_STILL.equals(norm)) return "相机";
+        return "相机·" + LaunchRouter.modeDisplayLabel(norm);
     }
 
     @Override
@@ -118,15 +126,29 @@ public class CameraTileService extends TileService {
         int slot = getSlotIndex();
         SharedPreferences prefs = getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
         String mode = prefs.getString(keyMode(slot), slot == 1 ? LaunchRouter.MODE_STILL : "");
+        String pkg = prefs.getString(keyPkg(slot), "");
         String label = getSlotLabel(prefs, slot);
         boolean isCam = TextUtils.isEmpty(mode) ? (slot == 1) : LaunchRouter.isCameraMode(mode);
 
+        boolean targetMissing = false;
+        if (LaunchRouter.MODE_APP.equals(mode)) {
+            targetMissing = TextUtils.isEmpty(pkg)
+                    || getPackageManager().getLaunchIntentForPackage(pkg) == null;
+        }
+
         tile.setLabel(label);
         tile.setIcon(Icon.createWithResource(this, isCam ? R.drawable.ic_qs_camera : R.drawable.ic_qs_app));
-        if (Build.VERSION.SDK_INT >= 29) {
-            tile.setSubtitle(TextUtils.isEmpty(mode) ? "点击绑定" : LaunchRouter.modeDisplayLabel(mode));
+        if (TextUtils.isEmpty(mode)) {
+            tile.setSubtitle("点击绑定");
+            tile.setState(Tile.STATE_UNAVAILABLE);
+        } else if (targetMissing) {
+            tile.setSubtitle("目标已卸载 · 请重绑");
+            tile.setState(Tile.STATE_UNAVAILABLE);
+        } else {
+            tile.setSubtitle(LaunchRouter.modeDisplayLabel(mode));
+            // 启动器型磁贴无开关态，保持 STATE_INACTIVE（仅视觉可点）
+            tile.setState(Tile.STATE_INACTIVE);
         }
-        tile.setState(Tile.STATE_INACTIVE);
         tile.updateTile();
     }
 
