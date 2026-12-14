@@ -115,61 +115,63 @@ public class ConfigActivity extends Activity {
         page.setPadding(dp(14), dp(12), dp(14), dp(28));
         ui.resetSectionCounter();
 
-        LinearLayout telemetryRow = new LinearLayout(this);
-        telemetryRow.setOrientation(LinearLayout.HORIZONTAL);
-        telemetryRow.setGravity(Gravity.CENTER_VERTICAL);
-        telemetryRow.addView(ui.mono("MAGI-06 // QS.LAUNCH", 10f, ui.accent, true),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (ui.isEva()) {
+            LinearLayout telemetryRow = new LinearLayout(this);
+            telemetryRow.setOrientation(LinearLayout.HORIZONTAL);
+            telemetryRow.setGravity(Gravity.CENTER_VERTICAL);
+            telemetryRow.addView(ui.mono("MAGI-06 // QS.LAUNCH", 10f, ui.accent, true),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView themeBtn = ui.chip(EvaUi.themeModeLabel(this), ui.surface, ui.text, ui.borderBright);
-        themeBtn.setOnClickListener(v -> {
-            EvaUi.cycleThemeMode(this);
-            recreate();
-        });
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.rightMargin = dp(6);
-        telemetryRow.addView(themeBtn, tlp);
+            TextView themeBtn = ui.chip(EvaUi.themeModeLabel(this), ui.surface, ui.text, ui.borderBright);
+            themeBtn.setOnClickListener(v -> {
+                EvaUi.cycleThemeMode(this);
+                recreate();
+            });
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.rightMargin = dp(6);
+            telemetryRow.addView(themeBtn, tlp);
 
-        telemetryRow.addView(ui.chip("NO-ROOT", ui.greenSoft, ui.green, ui.green));
-        page.addView(telemetryRow, lpMatchWrap(0, dp(10)));
+            telemetryRow.addView(ui.chip("NO-ROOT", ui.greenSoft, ui.green, ui.green));
+            page.addView(telemetryRow, lpMatchWrap(0, dp(10)));
 
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        View rail = new View(this);
-        rail.setBackgroundColor(ui.accent);
-        LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(dp(3), dp(36));
-        railLp.rightMargin = dp(10);
-        header.addView(rail, railLp);
+            LinearLayout header = new LinearLayout(this);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            View rail = new View(this);
+            rail.setBackgroundColor(ui.accent);
+            LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(dp(3), dp(36));
+            railLp.rightMargin = dp(10);
+            header.addView(rail, railLp);
 
-        LinearLayout titleBox = new LinearLayout(this);
-        titleBox.setOrientation(LinearLayout.VERTICAL);
-        TextView titleTv = makeText("QS.LAUNCH", 23, ui.text, true);
-        if (Build.VERSION.SDK_INT >= 21) titleTv.setLetterSpacing(0.08f);
-        titleBox.addView(titleTv);
-        TextView sub = ui.mono("NERV TILE MATRIX // 锁屏安全相机 + 最多 6 个任意应用快捷磁贴", 10f, ui.muted, false);
-        sub.setPadding(0, dp(2), 0, 0);
-        titleBox.addView(sub);
-        header.addView(titleBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        page.addView(header, lpMatchWrap(0, dp(10)));
+            LinearLayout titleBox = new LinearLayout(this);
+            titleBox.setOrientation(LinearLayout.VERTICAL);
+            TextView titleTv = makeText("QS.LAUNCH", 23, ui.text, true);
+            if (Build.VERSION.SDK_INT >= 21) titleTv.setLetterSpacing(0.08f);
+            titleBox.addView(titleTv);
+            TextView sub = ui.mono("NERV TILE MATRIX // 锁屏安全相机 + 最多 6 个任意应用快捷磁贴", 10f, ui.muted, false);
+            sub.setPadding(0, dp(2), 0, 0);
+            titleBox.addView(sub);
+            header.addView(titleBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            page.addView(header, lpMatchWrap(0, dp(10)));
+            page.addView(ui.headerRule(), lpMatchWrap(0, dp(10)));
+        } else {
+            LinearLayout topBar = new LinearLayout(this);
+            topBar.setOrientation(LinearLayout.HORIZONTAL);
+            topBar.setGravity(Gravity.CENTER_VERTICAL);
+            topBar.addView(makeText("快捷磁贴启动", 22, ui.text, true),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            topBar.addView(ui.chip("免 Root", ui.greenSoft, ui.green, ui.green));
+            page.addView(topBar, lpMatchWrap(dp(4), dp(4)));
 
-        LinearLayout ruleBar = new LinearLayout(this);
-        ruleBar.setOrientation(LinearLayout.HORIZONTAL);
-        View ruleA = new View(this);
-        ruleA.setBackgroundColor(ui.accent);
-        ruleBar.addView(ruleA, new LinearLayout.LayoutParams(dp(56), dp(2)));
-        View ruleB = new View(this);
-        ruleB.setBackgroundColor(ui.border);
-        LinearLayout.LayoutParams rblp = new LinearLayout.LayoutParams(0, Math.max(1, dp(1)), 1f);
-        rblp.gravity = Gravity.BOTTOM;
-        ruleBar.addView(ruleB, rblp);
-        page.addView(ruleBar, lpMatchWrap(0, dp(10)));
+            page.addView(makeText("锁屏安全相机与最多 6 个控制中心快捷应用槽位", 12.5f, ui.muted, false),
+                    lpMatchWrap(0, dp(12)));
+        }
 
         // 3 步引导卡片
         LinearLayout guideCard = ui.card(ui.accent);
         guideCard.setPadding(dp(14), dp(10), dp(12), dp(10));
-        guideCard.addView(ui.mono("BRIEFING // QUICK START", 9.5f, ui.accent, true));
+        guideCard.addView(ui.mono(ui.pick("BRIEFING // QUICK START", "使用说明"), ui.isEva() ? 9.5f : 12.5f, ui.accent, true));
         TextView guideBody = makeText(
                 "3 步上手：1. 槽位 1 默认已配相机  2. 点槽位 2~6 选择任意应用后自动激活  3. 点「添加到控制中心」一键放入；长按磁贴可随时换绑。",
                 11.5f, ui.muted, false);
@@ -198,6 +200,9 @@ public class ConfigActivity extends Activity {
         mSlotsContainer.setOrientation(LinearLayout.VERTICAL);
         slotsCard.addView(mSlotsContainer);
         page.addView(slotsCard);
+
+        // 界面风格（标准界面 ↔ EVA 主题切换）
+        ui.addAppearanceSection(this, page);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(ui.bg);
@@ -269,7 +274,7 @@ public class ConfigActivity extends Activity {
             top.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView stateChip = ui.chip(
-                    !configured ? "OFF" : (appMissing ? "MISSING" : "ACTIVE"),
+                    !configured ? ui.pick("OFF", "未绑定") : (appMissing ? ui.pick("MISSING", "缺失") : ui.pick("ACTIVE", "已启用")),
                     !configured ? ui.card : (appMissing ? ui.redSoft : ui.greenSoft),
                     !configured ? ui.muted : (appMissing ? ui.red : ui.green),
                     !configured ? ui.border : (appMissing ? ui.red : ui.green));
@@ -330,7 +335,9 @@ public class ConfigActivity extends Activity {
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.VERTICAL);
         inner.setPadding(dp(16), dp(12), dp(16), dp(14));
-        inner.addView(ui.mono("SLOT 0" + slot + " // BIND TARGET", 10f, ui.accent, true));
+        if (ui.isEva()) {
+            inner.addView(ui.mono("SLOT 0" + slot + " // BIND TARGET", 10f, ui.accent, true));
+        }
         inner.addView(makeText("为槽位 " + slot + " 选择快捷目标", 16, ui.text, true), lpMatchWrap(dp(3), dp(10)));
         box.addView(inner);
         box = inner;
