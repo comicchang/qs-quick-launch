@@ -34,6 +34,11 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.ooxxcc.evaui.EvaTelemetryViews.AlertPlateView;
+import com.ooxxcc.evaui.EvaTelemetryViews.HexFieldView;
+import com.ooxxcc.evaui.EvaTelemetryViews.SectorTableView;
+import com.ooxxcc.evaui.EvaUi;
+
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -53,6 +58,8 @@ public class ConfigActivity extends Activity {
 
     private EvaUi ui;
     private LinearLayout mSlotsContainer;
+    private LinearLayout mTileBox;
+    private SectorTableView mRuleTable;
     private Switch mSecureSwitch;
     private List<AppOption> mCachedApps;
     private String mAppLoadError;
@@ -174,6 +181,16 @@ public class ConfigActivity extends Activity {
         guideBody.setPadding(0, dp(4), 0, 0);
         guideCard.addView(guideBody);
         page.addView(guideCard, lpMatchWrap(0, dp(4)));
+
+        // MAGI-06 磁贴矩阵与绑定状态面板
+        page.addView(ui.sectionHeader("磁贴矩阵与绑定状态", "MAGI-06.TILE"));
+        LinearLayout teleCard = ui.card(ui.green);
+        mTileBox = new LinearLayout(this);
+        mTileBox.setOrientation(LinearLayout.VERTICAL);
+        teleCard.addView(mTileBox);
+        mRuleTable = ui.sectorTable("SLOT", "TARGET", "STATE");
+        teleCard.addView(mRuleTable, lpMatchWrap(0, dp(8)));
+        page.addView(teleCard, lpMatchWrap(0, dp(4)));
 
         // 分组：通用选项
         page.addView(ui.sectionHeader("通用选项", "POLICY"));
@@ -309,6 +326,88 @@ public class ConfigActivity extends Activity {
             item.addView(btns);
 
             mSlotsContainer.addView(item, lpMatchWrap(0, slot < CameraTileService.MAX_SLOTS ? dp(10) : 0));
+        }
+        refreshTileTelemetry();
+    }
+
+    private void refreshTileTelemetry() {
+        if (mTileBox == null) return;
+        mTileBox.removeAllViews();
+        SharedPreferences prefs = getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE);
+        PackageManager pm = getPackageManager();
+        int configured = 0;
+        int missing = 0;
+        final String[] labels = new String[CameraTileService.MAX_SLOTS];
+        final int[] states = new int[CameraTileService.MAX_SLOTS];
+        for (int slot = 1; slot <= CameraTileService.MAX_SLOTS; slot++) {
+            int idx = slot - 1;
+            boolean cfg = CameraTileService.isSlotConfigured(prefs, slot);
+            if (!cfg) {
+                states[idx] = HexFieldView.STATE_OFF;
+                labels[idx] = "T" + slot;
+                continue;
+            }
+            configured++;
+            String mode = prefs.getString(CameraTileService.keyMode(slot), "");
+            String pkg = prefs.getString(CameraTileService.keyPkg(slot), "");
+            boolean appMissing = LaunchRouter.MODE_APP.equals(mode)
+                    && (TextUtils.isEmpty(pkg) || pm.getLaunchIntentForPackage(pkg) == null);
+            if (appMissing) {
+                missing++;
+                states[idx] = HexFieldView.STATE_CRIT;
+            } else {
+                states[idx] = HexFieldView.STATE_NOMINAL;
+            }
+            labels[idx] = "T" + slot;
+            String name = CameraTileService.getSlotLabel(prefs, slot);
+            if (name != null && !name.isEmpty()) {
+                labels[idx] = name.length() > 5 ? name.substring(0, 5) : name;
+            }
+        }
+
+        AlertPlateView plate = ui.alertPlate(configured > 0 ? "TILES BOUND // 磁贴已绑定" : "NO TILE BOUND // 未绑定磁贴",
+                configured < CameraTileService.MAX_SLOTS);
+        plate.setPlateSubtitle("SYSTEMUI TILE BINDING · " + configured + "/" + CameraTileService.MAX_SLOTS
+                + (missing > 0 ? " · " + missing + " MISSING // 目标缺失" : " // 全部可用"));
+        mTileBox.addView(plate, lpMatchWrap(0, dp(8)));
+
+        final HexFieldView hex = ui.hexField(3, 2);
+        for (int i = 0; i < CameraTileService.MAX_SLOTS; i++) {
+            hex.setCellLabel(i, labels[i]);
+            hex.setCellState(i, states[i]);
+        }
+        hex.setOnCellTap(idx -> {
+            if (idx >= 0 && idx < CameraTileService.MAX_SLOTS) {
+                showPickerDialog(idx + 1);
+            }
+        });
+        mTileBox.addView(hex, lpMatchWrap(0, dp(8)));
+
+        mRuleTable.clearRows();
+        for (int slot = 1; slot <= CameraTileService.MAX_SLOTS; slot++) {
+            int idx = slot - 1;
+            boolean cfg = CameraTileService.isSlotConfigured(prefs, slot);
+            String mode = prefs.getString(CameraTileService.keyMode(slot), "");
+            String pkg = prefs.getString(CameraTileService.keyPkg(slot), "");
+            if (!cfg) {
+                mRuleTable.addRow(ui.muted, "SLOT-" + slot, "-", "OFF");
+                continue;
+            }
+            String target;
+            int color;
+            String state;
+            if (LaunchRouter.MODE_APP.equals(mode) && (TextUtils.isEmpty(pkg)
+                    || pm.getLaunchIntentForPackage(pkg) == null)) {
+                target = TextUtils.isEmpty(pkg) ? "-" : pkg;
+                color = ui.red;
+                state = "MISSING";
+            } else {
+                target = LaunchRouter.MODE_APP.equals(mode)
+                        ? pkg : LaunchRouter.modeDisplayLabel(mode);
+                color = ui.green;
+                state = "ACTIVE";
+            }
+            mRuleTable.addRow(color, "SLOT-" + slot, target, state);
         }
     }
 
