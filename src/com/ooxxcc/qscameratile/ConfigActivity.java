@@ -13,7 +13,6 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,6 +22,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.CompoundButton;
@@ -51,7 +51,7 @@ import java.util.function.Consumer;
  */
 public class ConfigActivity extends Activity {
 
-    private HyperUi ui;
+    private EvaUi ui;
     private LinearLayout mSlotsContainer;
     private Switch mSecureSwitch;
     private List<AppOption> mCachedApps;
@@ -78,7 +78,7 @@ public class ConfigActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        ui = HyperUi.of(this);
+        ui = EvaUi.of(this);
         ui.applyWindow(this);
         buildUi();
         renderSlots();
@@ -101,45 +101,82 @@ public class ConfigActivity extends Activity {
     }
 
     private void buildUi() {
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(ui.bg);
+        outer.setFitsSystemWindows(true);
+        outer.addView(ui.hazardBar(5));
+
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(ui.bg);
-        page.setPadding(dp(16), dp(20), dp(16), dp(28));
+        page.setPadding(dp(14), dp(12), dp(14), dp(28));
+        ui.resetSectionCounter();
 
-        // HyperOS 大标题 + 主题切换 + 零 Root 胶囊
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout titleBox = new LinearLayout(this);
-        titleBox.setOrientation(LinearLayout.VERTICAL);
-        titleBox.addView(makeText("控制中心快捷启动", 26, ui.text, true));
-        TextView sub = makeText("零 Root · 锁屏安全相机 + 最多 6 个任意应用按钮", 12, ui.muted, false);
-        sub.setPadding(0, dp(3), 0, 0);
-        titleBox.addView(sub);
-        header.addView(titleBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout telemetryRow = new LinearLayout(this);
+        telemetryRow.setOrientation(LinearLayout.HORIZONTAL);
+        telemetryRow.setGravity(Gravity.CENTER_VERTICAL);
+        telemetryRow.addView(ui.mono("MAGI-06 // QS.LAUNCH", 10f, ui.accent, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView themeBtn = ui.pill("主题：" + HyperUi.themeModeLabel(this), ui.surface, ui.text);
+        TextView themeBtn = ui.chip(EvaUi.themeModeLabel(this), ui.surface, ui.text, ui.borderBright);
         themeBtn.setOnClickListener(v -> {
-            HyperUi.cycleThemeMode(this);
+            EvaUi.cycleThemeMode(this);
             recreate();
         });
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.rightMargin = dp(6);
-        header.addView(themeBtn, tlp);
+        telemetryRow.addView(themeBtn, tlp);
 
-        header.addView(ui.pill("零 Root", ui.accent, Color.WHITE));
-        page.addView(header, lpMatchWrap(0, dp(12)));
+        telemetryRow.addView(ui.chip("NO-ROOT", ui.greenSoft, ui.green, ui.green));
+        page.addView(telemetryRow, lpMatchWrap(0, dp(10)));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        View rail = new View(this);
+        rail.setBackgroundColor(ui.accent);
+        LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(dp(3), dp(36));
+        railLp.rightMargin = dp(10);
+        header.addView(rail, railLp);
+
+        LinearLayout titleBox = new LinearLayout(this);
+        titleBox.setOrientation(LinearLayout.VERTICAL);
+        TextView titleTv = makeText("QS.LAUNCH", 23, ui.text, true);
+        if (Build.VERSION.SDK_INT >= 21) titleTv.setLetterSpacing(0.08f);
+        titleBox.addView(titleTv);
+        TextView sub = ui.mono("NERV TILE MATRIX // 锁屏安全相机 + 最多 6 个任意应用快捷磁贴", 10f, ui.muted, false);
+        sub.setPadding(0, dp(2), 0, 0);
+        titleBox.addView(sub);
+        header.addView(titleBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        page.addView(header, lpMatchWrap(0, dp(10)));
+
+        LinearLayout ruleBar = new LinearLayout(this);
+        ruleBar.setOrientation(LinearLayout.HORIZONTAL);
+        View ruleA = new View(this);
+        ruleA.setBackgroundColor(ui.accent);
+        ruleBar.addView(ruleA, new LinearLayout.LayoutParams(dp(56), dp(2)));
+        View ruleB = new View(this);
+        ruleB.setBackgroundColor(ui.border);
+        LinearLayout.LayoutParams rblp = new LinearLayout.LayoutParams(0, Math.max(1, dp(1)), 1f);
+        rblp.gravity = Gravity.BOTTOM;
+        ruleBar.addView(ruleB, rblp);
+        page.addView(ruleBar, lpMatchWrap(0, dp(10)));
 
         // 3 步引导卡片
-        LinearLayout guideCard = makeCard();
-        guideCard.addView(makeText(
+        LinearLayout guideCard = ui.card(ui.accent);
+        guideCard.setPadding(dp(14), dp(10), dp(12), dp(10));
+        guideCard.addView(ui.mono("BRIEFING // QUICK START", 9.5f, ui.accent, true));
+        TextView guideBody = makeText(
                 "3 步上手：1. 槽位 1 默认已配相机  2. 点槽位 2~6 选择任意应用后自动激活  3. 点「添加到控制中心」一键放入；长按磁贴可随时换绑。",
-                12, ui.muted, false));
+                11.5f, ui.muted, false);
+        guideBody.setPadding(0, dp(4), 0, 0);
+        guideCard.addView(guideBody);
         page.addView(guideCard, lpMatchWrap(0, dp(4)));
 
         // 分组：通用选项
-        page.addView(ui.sectionHeader("通用选项"));
+        page.addView(ui.sectionHeader("通用选项", "POLICY"));
         LinearLayout optCard = ui.card();
         SharedPreferences prefs = getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE);
         mSecureSwitch = new Switch(this);
@@ -147,13 +184,13 @@ public class ConfigActivity extends Activity {
         mSecureSwitch.setOnCheckedChangeListener((b, isChecked) ->
                 getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE)
                         .edit().putBoolean(CameraTileService.KEY_SECURE_LOCKSCREEN, isChecked).apply());
-        optCard.addView(ui.switchRow("📷", ui.accent,
+        optCard.addView(ui.switchRow("CAM", ui.accent,
                 "锁屏下拉免解锁直接拍照",
                 "仅对拍照/自拍/小米相机生效；录像与普通应用需先解锁", mSecureSwitch));
         page.addView(optCard, lpMatchWrap(0, dp(4)));
 
         // 分组：6 个槽位
-        page.addView(ui.sectionHeader("控制中心快捷按钮槽位（最多 6 个，按需激活）"));
+        page.addView(ui.sectionHeader("控制中心快捷槽位", "SLOTS 01-06"));
         LinearLayout slotsCard = makeCard();
         mSlotsContainer = new LinearLayout(this);
         mSlotsContainer.setOrientation(LinearLayout.VERTICAL);
@@ -163,7 +200,8 @@ public class ConfigActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(ui.bg);
         scroll.addView(page);
-        setContentView(scroll);
+        outer.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        setContentView(outer);
     }
 
     private void renderSlots() {
@@ -228,10 +266,11 @@ public class ConfigActivity extends Activity {
             info.addView(detailTv);
             top.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-            TextView stateChip = ui.pill(
-                    !configured ? "未启用" : (appMissing ? "已失效" : "已启用"),
-                    !configured ? ui.card : (appMissing ? ui.amber : ui.green),
-                    configured ? Color.WHITE : ui.muted);
+            TextView stateChip = ui.chip(
+                    !configured ? "OFF" : (appMissing ? "MISSING" : "ACTIVE"),
+                    !configured ? ui.card : (appMissing ? ui.redSoft : ui.greenSoft),
+                    !configured ? ui.muted : (appMissing ? ui.red : ui.green),
+                    !configured ? ui.border : (appMissing ? ui.red : ui.green));
             top.addView(stateChip);
             item.addView(top, lpMatchWrap(0, dp(10)));
 
@@ -239,16 +278,16 @@ public class ConfigActivity extends Activity {
             LinearLayout btns = new LinearLayout(this);
             btns.setOrientation(LinearLayout.HORIZONTAL);
 
-            TextView pickBtn = makeSmallButton(configured ? "更换绑定" : "选择应用/相机",
+            TextView pickBtn = makeSmallButton(configured ? "更换绑定" : "选择目标",
                     configured ? ui.card : ui.accent,
-                    configured ? ui.text : Color.WHITE);
+                    configured ? ui.text : ui.textOnAccent);
             pickBtn.setOnClickListener(v -> showPickerDialog(slotIndex));
             LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             b1.rightMargin = dp(6);
             btns.addView(pickBtn, b1);
 
             if (configured) {
-                TextView addBtn = makeSmallButton("添加到控制中心", ui.accent, Color.WHITE);
+                TextView addBtn = makeSmallButton("添加到控制中心", ui.accent, ui.textOnAccent);
                 addBtn.setOnClickListener(v -> requestAddTileForSlot(slotIndex));
                 LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f);
                 b2.rightMargin = dp(6);
@@ -283,10 +322,16 @@ public class ConfigActivity extends Activity {
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(16), dp(16), dp(14));
-        box.setBackground(rounded(ui.card, ui.divider, 18));
+        box.setBackground(ui.chamfer(ui.card, ui.borderBright, ui.p.cutDp, true, 0));
+        box.addView(ui.hazardBar(4));
 
-        box.addView(makeText("为槽位 " + slot + " 选择快捷目标", 17, ui.text, true), lpMatchWrap(0, dp(10)));
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setPadding(dp(16), dp(12), dp(16), dp(14));
+        inner.addView(ui.mono("SLOT 0" + slot + " // BIND TARGET", 10f, ui.accent, true));
+        inner.addView(makeText("为槽位 " + slot + " 选择快捷目标", 16, ui.text, true), lpMatchWrap(dp(3), dp(10)));
+        box.addView(inner);
+        box = inner;
 
         EditText search = new EditText(this);
         search.setHint("搜索已安装应用名称或包名…");
@@ -387,7 +432,7 @@ public class ConfigActivity extends Activity {
             }
         });
 
-        dialog.setContentView(box);
+        dialog.setContentView((View) box.getParent());
         if (w != null) {
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             w.setDimAmount(0.65f);
@@ -568,7 +613,7 @@ public class ConfigActivity extends Activity {
         return ui.text(text, sp, color, bold);
     }
 
-    private GradientDrawable rounded(int fill, int stroke, int radiusDp) {
+    private Drawable rounded(int fill, int stroke, int radiusDp) {
         return ui.rounded(fill, stroke, radiusDp);
     }
 
