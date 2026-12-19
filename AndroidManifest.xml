@@ -8,6 +8,9 @@
         android:minSdkVersion="29"
         android:targetSdkVersion="34" />
 
+    <!-- 允许 ADB 调试磁贴免 Root 直接读写 Settings.Global 调试开关（需一次性 adb shell pm grant 授权） -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
     <!-- Android 11+ 包可见性：用于枚举可绑定的全部已安装桌面应用 -->
     <queries>
         <intent>
@@ -125,6 +128,20 @@
             </intent-filter>
             <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true" />
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
+        </service>
+
+        <!-- 独立开关磁贴：真实切换 USB 调试 / 无线调试 / 开发者选项 -->
+        <service
+            android:name="com.ooxxcc.qscameratile.AdbToggleTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_adb"
+            android:label="ADB 调试"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
         </service>
     </application>
 </manifest>

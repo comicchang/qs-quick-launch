@@ -56,6 +56,10 @@ public class ConfigActivity extends Activity {
     private EvaUi ui;
     private LinearLayout mSlotsContainer;
     private Switch mSecureSwitch;
+    private TextView mAdbStatusText;
+    private TextView mAdbPermChip;
+    private TextView mAdbToggleBtn;
+    private TextView mAdbHintText;
     private List<AppOption> mCachedApps;
     private String mAppLoadError;
 
@@ -83,6 +87,7 @@ public class ConfigActivity extends Activity {
         ui = EvaUi.of(this);
         ui.applyWindow(this);
         buildUi();
+        renderAdbCard();
         renderSlots();
     }
 
@@ -91,6 +96,7 @@ public class ConfigActivity extends Activity {
         super.onResume();
         // 每次返回页面清掉应用列表缓存并重绘槽位，及时反映应用安装/卸载变化
         mCachedApps = null;
+        renderAdbCard();
         if (mSlotsContainer != null) {
             renderSlots();
         }
@@ -191,6 +197,41 @@ public class ConfigActivity extends Activity {
                 "锁屏下拉免解锁直接拍照",
                 "仅对拍照/自拍/小米相机生效；录像与普通应用需先解锁", mSecureSwitch));
         page.addView(optCard, lpMatchWrap(0, dp(4)));
+
+        // 分组：ADB 调试真实开关磁贴
+        page.addView(ui.sectionHeader("系统调试开关磁贴", "ADB TOGGLE"));
+        LinearLayout adbCard = makeCard();
+        LinearLayout adbTop = new LinearLayout(this);
+        adbTop.setOrientation(LinearLayout.HORIZONTAL);
+        adbTop.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout adbInfo = new LinearLayout(this);
+        adbInfo.setOrientation(LinearLayout.VERTICAL);
+        adbInfo.addView(makeText("ADB 与开发者选项", 15, ui.text, true));
+        mAdbStatusText = makeText("检测中…", 12, ui.muted, false);
+        mAdbStatusText.setPadding(0, dp(2), 0, 0);
+        adbInfo.addView(mAdbStatusText);
+        adbTop.addView(adbInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        mAdbPermChip = ui.chip("检测中", ui.surface, ui.muted, ui.border);
+        adbTop.addView(mAdbPermChip);
+        adbCard.addView(adbTop);
+
+        mAdbHintText = makeText("", 11, ui.muted, false);
+        mAdbHintText.setPadding(0, dp(8), 0, 0);
+        adbCard.addView(mAdbHintText);
+
+        LinearLayout adbBtnRow = new LinearLayout(this);
+        adbBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        mAdbToggleBtn = makeSmallButton("关闭 ADB", ui.accent, ui.textOnAccent);
+        mAdbToggleBtn.setOnClickListener(v -> toggleAdbNow());
+        LinearLayout.LayoutParams atLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        atLp.rightMargin = dp(8);
+        adbBtnRow.addView(mAdbToggleBtn, atLp);
+
+        TextView addAdbTileBtn = makeSmallButton("添加到控制中心", ui.surface, ui.text);
+        addAdbTileBtn.setOnClickListener(v -> requestAddAdbTile());
+        adbBtnRow.addView(addAdbTileBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        adbCard.addView(adbBtnRow, lpMatchWrap(dp(10), 0));
+        page.addView(adbCard, lpMatchWrap(0, dp(4)));
 
         // 分组：6 个槽位
         page.addView(ui.sectionHeader("控制中心快捷槽位", "SLOTS 01-06"));
@@ -571,7 +612,61 @@ public class ConfigActivity extends Activity {
         String mode = prefs.getString(CameraTileService.keyMode(slot), LaunchRouter.MODE_STILL);
         final String label = CameraTileService.getSlotLabel(prefs, slot);
         int iconRes = LaunchRouter.isCameraMode(mode) ? R.drawable.ic_qs_camera : R.drawable.ic_qs_app;
+        requestAddTileService(new ComponentName(this, CameraTileService.serviceClassForSlot(slot)), label, iconRes);
+    }
 
+    private void requestAddAdbTile() {
+        requestAddTileService(new ComponentName(this, AdbToggleTileService.class), "ADB 调试", R.drawable.ic_qs_adb);
+    }
+
+    private void renderAdbCard() {
+        if (mAdbStatusText == null) return;
+        AdbSettingsController.State st = AdbSettingsController.readState(this);
+        boolean granted = AdbSettingsController.hasWriteSecureSettings(this);
+        boolean anyOn = st.anyEnabled();
+        mAdbStatusText.setText("当前状态：" + st.summary());
+        mAdbStatusText.setTextColor(anyOn ? ui.yellow : ui.green);
+
+        mAdbPermChip.setText(granted ? "已授权" : "需授权");
+        mAdbPermChip.setTextColor(granted ? ui.green : ui.yellow);
+        mAdbPermChip.setBackground(ui.chamfer(granted ? ui.greenSoft : ui.yellowSoft,
+                granted ? ui.green : ui.yellow, ui.p.cutDp));
+
+        if (anyOn) {
+            mAdbToggleBtn.setText("真实关闭 ADB");
+            mAdbToggleBtn.setBackground(rounded(ui.accent, 0, 10));
+            mAdbToggleBtn.setTextColor(ui.textOnAccent);
+        } else {
+            mAdbToggleBtn.setText("恢复 ADB 开关");
+            mAdbToggleBtn.setBackground(rounded(ui.greenSoft, ui.green, 10));
+            mAdbToggleBtn.setTextColor(ui.green);
+        }
+
+        if (granted) {
+            mAdbHintText.setText("点击磁贴可真实关闭 USB 调试、无线调试与开发者选项，再次点击自动恢复原快照。");
+        } else {
+            mAdbHintText.setText("免 Root 一次性授权：adb shell pm grant " + getPackageName()
+                    + " android.permission.WRITE_SECURE_SETTINGS");
+        }
+    }
+
+    private void toggleAdbNow() {
+        mAdbToggleBtn.setEnabled(false);
+        new Thread(() -> {
+            AdbSettingsController.ToggleResult res = AdbSettingsController.toggle(getApplicationContext());
+            try {
+                TileService.requestListeningState(this, new ComponentName(this, AdbToggleTileService.class));
+            } catch (Throwable ignored) {
+            }
+            runOnUiThread(() -> {
+                mAdbToggleBtn.setEnabled(true);
+                renderAdbCard();
+                Toast.makeText(this, res.message, Toast.LENGTH_SHORT).show();
+            });
+        }, "qs-adb-ui-toggle").start();
+    }
+
+    private void requestAddTileService(ComponentName cn, final String label, int iconRes) {
         if (Build.VERSION.SDK_INT < 33) {
             Toast.makeText(this, "请下拉控制中心 -> 点编辑 -> 手动拖入「" + label + "」", Toast.LENGTH_LONG).show();
             return;
@@ -583,7 +678,7 @@ public class ConfigActivity extends Activity {
                 return;
             }
             sbm.requestAddTileService(
-                    new ComponentName(this, CameraTileService.serviceClassForSlot(slot)),
+                    cn,
                     label,
                     Icon.createWithResource(this, iconRes),
                     getMainExecutor(),
