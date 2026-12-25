@@ -1,7 +1,7 @@
 QsCameraTile (com.ooxxcc.qscameratile)
-Copyright 2026 QsCameraTile Contributors
+Copyright (c) 2026 comicchang
 
-This product is licensed under the Apache License, Version 2.0.
+This product is licensed under the MIT + No Capture License (MITNC-1.1 / LicenseRef-MITNC-1.1).
 
 Third-Party & Boundary Notice:
 - Built strictly against standard public Android SDK Quick Settings APIs.

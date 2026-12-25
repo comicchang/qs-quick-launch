@@ -8,7 +8,7 @@
 
 **简体中文** | [English](README.en.md)
 
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE)
 [![Zero Root](https://img.shields.io/badge/Root-Not%20Required-brightgreen.svg)](#三步上手)
 [![Android 10–17](https://img.shields.io/badge/Android-10%E2%80%9317%20%2F%20HyperOS-blue.svg)](#工作原理)
 [![Offline CI](https://img.shields.io/badge/CI-Java%20%2B%20Hygiene-brightgreen.svg)](.github/workflows/ci.yml)
@@ -87,4 +87,4 @@ ALLOW_NEW_KEYSTORE=1 ./build.sh
 
 ## 开源协议与免责声明
 
-本项目采用 [Apache-2.0](LICENSE) 开源协议，详见 [NOTICE](NOTICE)。全部使用 Android 公开标准 API，不分发任何 OEM 专有 APK、签名私钥或用户数据。
+本项目采用 [MITNC-1.1](LICENSE)（MIT + No Capture License，`LicenseRef-MITNC-1.1`）许可协议，详见 [NOTICE](NOTICE)。全部使用 Android 公开标准 API，不分发任何 OEM 专有 APK、签名私钥或用户数据。

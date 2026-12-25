@@ -8,7 +8,7 @@
 
 [简体中文](README.md) | **English**
 
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE)
 [![Zero Root](https://img.shields.io/badge/Root-Not%20Required-brightgreen.svg)](#3-step-quickstart)
 [![Offline CI](https://img.shields.io/badge/CI-Java%20%2B%20Hygiene-brightgreen.svg)](.github/workflows/ci.yml)
 
@@ -49,4 +49,4 @@ ALLOW_NEW_KEYSTORE=1 ./build.sh
 
 ## License & Disclaimer
 
-Licensed under [Apache-2.0](LICENSE); see [NOTICE](NOTICE). Built purely on public Android SDK APIs.
+Licensed under [MITNC-1.1](LICENSE) (MIT + No Capture License, `LicenseRef-MITNC-1.1`); see [NOTICE](NOTICE). Built purely on public Android SDK APIs.
