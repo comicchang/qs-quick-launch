@@ -10,6 +10,7 @@ public final class LaunchRouterTest {
     public static void main(String[] args) {
         testUnlockedCameraModes();
         testLockedSecureAndUnlockRequired();
+        testWirelessAdbModes();
         testCustomAppMode();
         testUnknownModeFallback();
         System.out.println("ALL " + sPassed + " TESTS PASSED");
@@ -62,6 +63,37 @@ public final class LaunchRouterTest {
                         && LaunchRouter.PKG_MIUI_CAMERA.equals(lockedMiuiSecure.targetPackage)
                         && !lockedMiuiSecure.requiresUnlock,
                 "Locked + allowSecure + MIUI_DIRECT should preserve MIUI camera package");
+        sPassed++;
+    }
+
+    private static void testWirelessAdbModes() {
+        assertTrue(LaunchRouter.isWirelessAdbMode(LaunchRouter.MODE_WIRELESS_ADB_TOGGLE),
+                "WIRELESS_ADB_TOGGLE must be recognized as wireless ADB mode");
+        assertTrue(LaunchRouter.isWirelessAdbMode(LaunchRouter.MODE_WIRELESS_ADB_SETTINGS),
+                "WIRELESS_ADB_SETTINGS must be recognized as wireless ADB mode");
+        assertTrue(!LaunchRouter.isCameraMode(LaunchRouter.MODE_WIRELESS_ADB_TOGGLE),
+                "WIRELESS_ADB_TOGGLE must not be treated as camera mode");
+        assertTrue("无线 ADB 开关".equals(LaunchRouter.modeDisplayLabel(LaunchRouter.MODE_WIRELESS_ADB_TOGGLE)),
+                "toggle label mismatch");
+        assertTrue("无线调试页面".equals(LaunchRouter.modeDisplayLabel(LaunchRouter.MODE_WIRELESS_ADB_SETTINGS)),
+                "settings label mismatch");
+
+        LaunchRouter.LaunchSpec toggleUnlocked = LaunchRouter.resolve(
+                LaunchRouter.MODE_WIRELESS_ADB_TOGGLE, false, true);
+        assertTrue(toggleUnlocked.isWirelessAdbToggle && !toggleUnlocked.isCustomApp
+                && !toggleUnlocked.requiresUnlock, "Unlocked wireless ADB toggle spec mismatch");
+
+        LaunchRouter.LaunchSpec toggleLocked = LaunchRouter.resolve(
+                LaunchRouter.MODE_WIRELESS_ADB_TOGGLE, true, true);
+        assertTrue(toggleLocked.isWirelessAdbToggle && toggleLocked.requiresUnlock,
+                "Locked wireless ADB toggle must require unlock even when secure camera is enabled");
+
+        LaunchRouter.LaunchSpec settingsLocked = LaunchRouter.resolve(
+                LaunchRouter.MODE_WIRELESS_ADB_SETTINGS, true, true);
+        assertTrue(settingsLocked.isWirelessAdbSettings
+                && LaunchRouter.PKG_SETTINGS.equals(settingsLocked.targetPackage)
+                && settingsLocked.requiresUnlock,
+                "Locked wireless ADB settings must require unlock and target com.android.settings");
         sPassed++;
     }
 

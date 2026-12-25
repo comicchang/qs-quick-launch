@@ -1,11 +1,15 @@
 package com.ooxxcc.qscameratile;
 
 import android.app.PendingIntent;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.drawable.Icon;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 import android.text.TextUtils;
@@ -15,7 +19,7 @@ import android.widget.Toast;
 /**
  * 多槽位控制中心快捷启动磁贴基类（槽位 1~6 共用）：
  * - 零 Root、零 Xposed，原生兼容 HyperOS 控制中心与 Android 14–17。
- * - 支持绑定相机（拍照/录像/自拍/小米相机，含锁屏免解锁安全直拍）或任意已安装应用。
+ * - 支持绑定相机（拍照/录像/自拍/小米相机，含锁屏免解锁安全直拍）、无线 ADB（一键开关 / 无线调试页面）或任意已安装应用。
  */
 public class CameraTileService extends TileService {
 
@@ -23,6 +27,8 @@ public class CameraTileService extends TileService {
     public static final String PREF_NAME = "qs_camera_tile_cfg";
     public static final String KEY_SECURE_LOCKSCREEN = "secure_lockscreen";
     public static final int MAX_SLOTS = 6;
+
+    private final Handler mMain = new Handler(Looper.getMainLooper());
 
     protected int getSlotIndex() {
         return 1;
@@ -66,15 +72,24 @@ public class CameraTileService extends TileService {
         if (!TextUtils.isEmpty(custom)) return custom;
         String mode = prefs.getString(keyMode(slot), slot == 1 ? LaunchRouter.MODE_STILL : "");
         if (TextUtils.isEmpty(mode)) return "空槽位 " + slot;
-        return defaultCameraLabel(mode, slot);
+        return defaultModeLabel(mode, slot);
     }
 
-    public static String defaultCameraLabel(String mode, int slot) {
-        if (!LaunchRouter.isCameraMode(mode)) return "快捷应用 " + slot;
+    public static String defaultModeLabel(String mode, int slot) {
         String norm = LaunchRouter.normalizeMode(mode);
+        if (LaunchRouter.MODE_WIRELESS_ADB_TOGGLE.equals(norm)) return "无线 ADB";
+        if (LaunchRouter.MODE_WIRELESS_ADB_SETTINGS.equals(norm)) return "无线调试";
+        if (!LaunchRouter.isCameraMode(norm)) return "快捷应用 " + slot;
         if (LaunchRouter.MODE_MIUI_DIRECT.equals(norm)) return "小米相机";
         if (LaunchRouter.MODE_STILL.equals(norm)) return "相机";
         return "相机·" + LaunchRouter.modeDisplayLabel(norm);
+    }
+
+    public static int iconResForMode(String mode, boolean configured) {
+        if (!configured) return R.drawable.ic_qs_app;
+        if (LaunchRouter.isWirelessAdbMode(mode)) return R.drawable.ic_qs_adb;
+        if (LaunchRouter.isCameraMode(mode)) return R.drawable.ic_qs_camera;
+        return R.drawable.ic_qs_app;
     }
 
     @Override
@@ -100,15 +115,15 @@ public class CameraTileService extends TileService {
         boolean allowSecure = prefs.getBoolean(KEY_SECURE_LOCKSCREEN, true);
 
         if (TextUtils.isEmpty(mode)) {
-            // 未绑定的空槽位：点击直接进入配置页绑定应用
             openConfigActivity();
             return;
         }
 
         final LaunchRouter.LaunchSpec spec = LaunchRouter.resolve(mode, pkg, isLocked(), allowSecure);
-        Runnable launchAction = new Runnable() {
-            @Override
-            public void run() {
+        Runnable launchAction = () -> {
+            if (spec.isWirelessAdbToggle) {
+                toggleWirelessAdbFromTile();
+            } else {
                 launchTarget(spec);
             }
         };
@@ -120,6 +135,21 @@ public class CameraTileService extends TileService {
         }
     }
 
+    private void toggleWirelessAdbFromTile() {
+        new Thread(() -> {
+            AdbSettingsController.ToggleResult res =
+                    AdbSettingsController.toggleWirelessAdb(getApplicationContext());
+            mMain.post(() -> {
+                syncTileState();
+                Toast.makeText(getApplicationContext(), res.message, Toast.LENGTH_SHORT).show();
+                if (!res.success && res.needsPermission) {
+                    launchTarget(LaunchRouter.resolve(
+                            LaunchRouter.MODE_WIRELESS_ADB_SETTINGS, false, true));
+                }
+            });
+        }, "qs-wireless-adb-toggle").start();
+    }
+
     private void syncTileState() {
         Tile tile = getQsTile();
         if (tile == null) return;
@@ -128,7 +158,7 @@ public class CameraTileService extends TileService {
         String mode = prefs.getString(keyMode(slot), slot == 1 ? LaunchRouter.MODE_STILL : "");
         String pkg = prefs.getString(keyPkg(slot), "");
         String label = getSlotLabel(prefs, slot);
-        boolean isCam = TextUtils.isEmpty(mode) ? (slot == 1) : LaunchRouter.isCameraMode(mode);
+        boolean configured = !TextUtils.isEmpty(mode);
 
         boolean targetMissing = false;
         if (LaunchRouter.MODE_APP.equals(mode)) {
@@ -137,16 +167,19 @@ public class CameraTileService extends TileService {
         }
 
         tile.setLabel(label);
-        tile.setIcon(Icon.createWithResource(this, isCam ? R.drawable.ic_qs_camera : R.drawable.ic_qs_app));
-        if (TextUtils.isEmpty(mode)) {
+        tile.setIcon(Icon.createWithResource(this, iconResForMode(mode, configured)));
+        if (!configured) {
             tile.setSubtitle("点击绑定");
             tile.setState(Tile.STATE_UNAVAILABLE);
+        } else if (LaunchRouter.MODE_WIRELESS_ADB_TOGGLE.equals(mode)) {
+            AdbSettingsController.State st = AdbSettingsController.readState(getApplicationContext());
+            tile.setSubtitle(st.adbWifiEnabled ? "无线调试开" : "无线调试关");
+            tile.setState(st.adbWifiEnabled ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         } else if (targetMissing) {
             tile.setSubtitle("目标已卸载 · 请重绑");
             tile.setState(Tile.STATE_UNAVAILABLE);
         } else {
             tile.setSubtitle(LaunchRouter.modeDisplayLabel(mode));
-            // 启动器型磁贴无开关态，保持 STATE_INACTIVE（仅视觉可点）
             tile.setState(Tile.STATE_INACTIVE);
         }
         tile.updateTile();
@@ -173,7 +206,7 @@ public class CameraTileService extends TileService {
             collapseAndStart(intent, getSlotIndex());
         } catch (Throwable t) {
             Log.e(TAG, "launchTarget failed: " + t.getMessage(), t);
-            Toast.makeText(getApplicationContext(), "无法启动目标应用: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(getApplicationContext(), "无法启动目标: " + t.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -191,7 +224,23 @@ public class CameraTileService extends TileService {
         }
     }
 
+    public static Intent buildWirelessAdbSettingsIntent(Context ctx) {
+        Intent sub = new Intent(LaunchRouter.ACTION_SUB_SETTINGS);
+        sub.setComponent(new ComponentName(LaunchRouter.PKG_SETTINGS, LaunchRouter.CLS_SUB_SETTINGS));
+        sub.putExtra(":settings:show_fragment", LaunchRouter.FRAGMENT_WIRELESS_DEBUGGING);
+        sub.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (ctx != null && ctx.getPackageManager().resolveActivity(sub, 0) != null) {
+            return sub;
+        }
+        Intent dev = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+        dev.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return dev;
+    }
+
     public static Intent buildLaunchIntent(Context ctx, LaunchRouter.LaunchSpec spec) {
+        if (spec.isWirelessAdbSettings) {
+            return buildWirelessAdbSettingsIntent(ctx);
+        }
         if (spec.isCustomApp) {
             if (TextUtils.isEmpty(spec.targetPackage)) return null;
             Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(spec.targetPackage);

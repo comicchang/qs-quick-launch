@@ -110,6 +110,66 @@ public final class AdbSettingsController {
         return restoreAll(ctx);
     }
 
+    /** 独立切换无线调试（adb_wifi_enabled）：开启时自动确保开发者选项已打开，关闭时不影响 USB 调试。 */
+    public static ToggleResult toggleWirelessAdb(Context ctx) {
+        State cur = readState(ctx);
+        boolean targetOn = !cur.adbWifiEnabled;
+        boolean ok = writeWirelessOnly(ctx, targetOn);
+        State after = readState(ctx);
+        if (ok && after.adbWifiEnabled == targetOn) {
+            return new ToggleResult(true, targetOn,
+                    targetOn ? "已开启无线 ADB 调试" : "已关闭无线 ADB 调试", false);
+        }
+        if (!hasWriteSecureSettings(ctx)) {
+            return new ToggleResult(false, after.adbWifiEnabled,
+                    "缺少 WRITE_SECURE_SETTINGS 权限，已跳转无线调试设置页", true);
+        }
+        return new ToggleResult(false, after.adbWifiEnabled,
+                (targetOn ? "开启" : "关闭") + "无线 ADB 失败（请确认已连 Wi-Fi）", false);
+    }
+
+    private static boolean writeWirelessOnly(Context ctx, boolean enable) {
+        ContentResolver cr = ctx.getContentResolver();
+        try {
+            if (enable) {
+                Settings.Global.putInt(cr, KEY_DEV_SETTINGS_ENABLED, 1);
+                Settings.Global.putInt(cr, KEY_ADB_WIFI_ENABLED, 1);
+            } else {
+                Settings.Global.putInt(cr, KEY_ADB_WIFI_ENABLED, 0);
+            }
+            return true;
+        } catch (SecurityException se) {
+            return writeWirelessOnlyViaSu(enable);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static boolean writeWirelessOnlyViaSu(boolean enable) {
+        String cmd = enable
+                ? ("settings put global " + KEY_DEV_SETTINGS_ENABLED + " 1 && settings put global "
+                        + KEY_ADB_WIFI_ENABLED + " 1")
+                : ("settings put global " + KEY_ADB_WIFI_ENABLED + " 0");
+        Process p = null;
+        try {
+            p = Runtime.getRuntime().exec("su");
+            OutputStream os = p.getOutputStream();
+            os.write((cmd + "\nexit\n").getBytes(StandardCharsets.UTF_8));
+            os.flush();
+            os.close();
+            if (!p.waitFor(5, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                return false;
+            }
+            return p.exitValue() == 0;
+        } catch (Throwable t) {
+            if (p != null) {
+                try { p.destroyForcibly(); } catch (Throwable ignored) { }
+            }
+            return false;
+        }
+    }
+
     /** 真实关闭无线调试、USB 调试与开发者选项，并在关闭前保存原状态快照。 */
     public static ToggleResult disableAll(Context ctx) {
         State cur = readState(ctx);

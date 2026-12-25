@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.ooxxcc.qscameratile"
-    android:versionCode="2"
-    android:versionName="2.0">
+    android:versionCode="3"
+    android:versionName="2.1">
 
     <uses-sdk
         android:minSdkVersion="29"
@@ -11,8 +11,9 @@
     <!-- 允许 ADB 调试磁贴免 Root 直接读写 Settings.Global 调试开关（需一次性 adb shell pm grant 授权） -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
 
-    <!-- Android 11+ 包可见性：用于枚举可绑定的全部已安装桌面应用 -->
+    <!-- Android 11+ 包可见性：用于枚举可绑定的全部已安装桌面应用及直达系统无线调试页 -->
     <queries>
+        <package android:name="com.android.settings" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

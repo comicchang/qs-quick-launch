@@ -10,7 +10,6 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
@@ -25,7 +24,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -47,8 +45,9 @@ import java.util.function.Consumer;
 import com.ooxxcc.evaui.EvaUi;
 
 /**
- * 控制中心快捷启动配置页（深色圆角卡片风格）：
- * - 管理 6 个独立控制中心快捷按钮槽位（槽位 1 默认预置为相机，槽位 2~6 绑定应用后按需启用）。
+ * 控制中心快捷启动配置页：
+ * - 管理 6 个独立控制中心快捷按钮槽位（支持相机、无线 ADB 开关/设置页、任意已安装应用）。
+ * - 应用列表异步预加载 + 严格单弹窗防重入保护，点击「选择目标」零卡顿且绝不连弹多个弹窗。
  * - 响应桌面启动与控制中心长按磁贴（ACTION_QS_TILE_PREFERENCES）。
  */
 public class ConfigActivity extends Activity {
@@ -59,24 +58,37 @@ public class ConfigActivity extends Activity {
     private TextView mAdbStatusText;
     private TextView mAdbPermChip;
     private TextView mAdbToggleBtn;
+    private TextView mWirelessAdbToggleBtn;
     private TextView mAdbHintText;
-    private List<AppOption> mCachedApps;
-    private String mAppLoadError;
+
+    private final Object mAppsLock = new Object();
+    private volatile List<AppOption> mCachedApps;
+    private volatile String mAppLoadError;
+    private volatile boolean mAppsLoading = false;
+    private final List<Runnable> mAppsReadyWaiters = new ArrayList<>();
+
+    // 单弹窗防重入守卫：彻底杜绝连点弹出多个选择框
+    private Dialog mActivePickerDialog;
+    private boolean mPickerOpening = false;
 
     private static final class AppOption {
         final String mode;
         final String pkg;
         final String label;
-        final String labelLower;
-        final String pkgLower;
+        final String keywordsLower;
         final Drawable icon;
 
-        AppOption(String mode, String pkg, String label, Drawable icon) {
+        AppOption(String mode, String pkg, String label, String extraKeywords, Drawable icon) {
             this.mode = mode;
             this.pkg = pkg != null ? pkg : "";
             this.label = label != null ? label : "";
-            this.labelLower = this.label.toLowerCase(Locale.ROOT);
-            this.pkgLower = this.pkg.toLowerCase(Locale.ROOT);
+            StringBuilder kw = new StringBuilder();
+            kw.append(this.label.toLowerCase(Locale.ROOT)).append(' ')
+                    .append(this.pkg.toLowerCase(Locale.ROOT));
+            if (extraKeywords != null && !extraKeywords.isEmpty()) {
+                kw.append(' ').append(extraKeywords.toLowerCase(Locale.ROOT));
+            }
+            this.keywordsLower = kw.toString();
             this.icon = icon;
         }
     }
@@ -89,13 +101,14 @@ public class ConfigActivity extends Activity {
         buildUi();
         renderAdbCard();
         renderSlots();
+        prefetchAppsAsync(false);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        // 每次返回页面清掉应用列表缓存并重绘槽位，及时反映应用安装/卸载变化
-        mCachedApps = null;
+        // 后台异步刷新应用列表缓存，不阻塞主线程，同时保持界面及时反映安装/卸载变化
+        prefetchAppsAsync(true);
         renderAdbCard();
         if (mSlotsContainer != null) {
             renderSlots();
@@ -104,6 +117,17 @@ public class ConfigActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        synchronized (mAppsLock) {
+            mAppsReadyWaiters.clear();
+        }
+        if (mActivePickerDialog != null && mActivePickerDialog.isShowing()) {
+            try {
+                mActivePickerDialog.dismiss();
+            } catch (Throwable ignored) {
+            }
+        }
+        mActivePickerDialog = null;
+        mPickerOpening = false;
         mCachedApps = null;
         super.onDestroy();
     }
@@ -154,7 +178,7 @@ public class ConfigActivity extends Activity {
             TextView titleTv = makeText("QS.LAUNCH", 23, ui.text, true);
             if (Build.VERSION.SDK_INT >= 21) titleTv.setLetterSpacing(0.08f);
             titleBox.addView(titleTv);
-            TextView sub = ui.mono("NERV TILE MATRIX // 锁屏安全相机 + 最多 6 个任意应用快捷磁贴", 10f, ui.muted, false);
+            TextView sub = ui.mono("NERV TILE MATRIX // 锁屏相机 · 无线 ADB · 6 个快捷磁贴", 10f, ui.muted, false);
             sub.setPadding(0, dp(2), 0, 0);
             titleBox.addView(sub);
             header.addView(titleBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -169,7 +193,7 @@ public class ConfigActivity extends Activity {
             topBar.addView(ui.chip("免 Root", ui.greenSoft, ui.green, ui.green));
             page.addView(topBar, lpMatchWrap(dp(4), dp(4)));
 
-            page.addView(makeText("锁屏安全相机与最多 6 个控制中心快捷应用槽位", 12.5f, ui.muted, false),
+            page.addView(makeText("锁屏安全相机、无线 ADB 快捷控制与最多 6 个控制中心快捷槽位", 12.5f, ui.muted, false),
                     lpMatchWrap(0, dp(12)));
         }
 
@@ -178,7 +202,7 @@ public class ConfigActivity extends Activity {
         guideCard.setPadding(dp(14), dp(10), dp(12), dp(10));
         guideCard.addView(ui.mono(ui.pick("BRIEFING // QUICK START", "使用说明"), ui.isEva() ? 9.5f : 12.5f, ui.accent, true));
         TextView guideBody = makeText(
-                "3 步上手：1. 槽位 1 默认已配相机  2. 点槽位 2~6 选择任意应用后自动激活  3. 点「添加到控制中心」一键放入；长按磁贴可随时换绑。",
+                "3 步上手：1. 槽位 1 默认已配相机  2. 点槽位 2~6 选择无线 ADB 或任意应用后自动激活  3. 点「添加到控制中心」一键放入；长按磁贴可随时换绑。",
                 11.5f, ui.muted, false);
         guideBody.setPadding(0, dp(4), 0, 0);
         guideCard.addView(guideBody);
@@ -195,7 +219,7 @@ public class ConfigActivity extends Activity {
                         .edit().putBoolean(CameraTileService.KEY_SECURE_LOCKSCREEN, isChecked).apply());
         optCard.addView(ui.switchRow("CAM", ui.accent,
                 "锁屏下拉免解锁直接拍照",
-                "仅对拍照/自拍/小米相机生效；录像与普通应用需先解锁", mSecureSwitch));
+                "仅对拍照/自拍/小米相机生效；录像、无线 ADB 与普通应用需先解锁", mSecureSwitch));
         page.addView(optCard, lpMatchWrap(0, dp(4)));
 
         // 分组：ADB 调试真实开关磁贴
@@ -206,7 +230,7 @@ public class ConfigActivity extends Activity {
         adbTop.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout adbInfo = new LinearLayout(this);
         adbInfo.setOrientation(LinearLayout.VERTICAL);
-        adbInfo.addView(makeText("ADB 与开发者选项", 15, ui.text, true));
+        adbInfo.addView(makeText("ADB 与无线调试", 15, ui.text, true));
         mAdbStatusText = makeText("检测中…", 12, ui.muted, false);
         mAdbStatusText.setPadding(0, dp(2), 0, 0);
         adbInfo.addView(mAdbStatusText);
@@ -221,15 +245,21 @@ public class ConfigActivity extends Activity {
 
         LinearLayout adbBtnRow = new LinearLayout(this);
         adbBtnRow.setOrientation(LinearLayout.HORIZONTAL);
-        mAdbToggleBtn = makeSmallButton("关闭 ADB", ui.accent, ui.textOnAccent);
+        mAdbToggleBtn = makeSmallButton("关闭全部 ADB", ui.accent, ui.textOnAccent);
         mAdbToggleBtn.setOnClickListener(v -> toggleAdbNow());
         LinearLayout.LayoutParams atLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        atLp.rightMargin = dp(8);
+        atLp.rightMargin = dp(6);
         adbBtnRow.addView(mAdbToggleBtn, atLp);
 
-        TextView addAdbTileBtn = makeSmallButton("添加到控制中心", ui.surface, ui.text);
+        mWirelessAdbToggleBtn = makeSmallButton("无线 ADB", ui.surface, ui.text);
+        mWirelessAdbToggleBtn.setOnClickListener(v -> toggleWirelessAdbNow());
+        LinearLayout.LayoutParams wtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        wtLp.rightMargin = dp(6);
+        adbBtnRow.addView(mWirelessAdbToggleBtn, wtLp);
+
+        TextView addAdbTileBtn = makeSmallButton("添加磁贴", ui.surface, ui.text);
         addAdbTileBtn.setOnClickListener(v -> requestAddAdbTile());
-        adbBtnRow.addView(addAdbTileBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        adbBtnRow.addView(addAdbTileBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f));
         adbCard.addView(adbBtnRow, lpMatchWrap(dp(10), 0));
         page.addView(adbCard, lpMatchWrap(0, dp(4)));
 
@@ -256,6 +286,7 @@ public class ConfigActivity extends Activity {
         mSlotsContainer.removeAllViews();
         SharedPreferences prefs = getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE);
         PackageManager pm = getPackageManager();
+        AdbSettingsController.State adbState = AdbSettingsController.readState(this);
 
         for (int slot = 1; slot <= CameraTileService.MAX_SLOTS; slot++) {
             final int slotIndex = slot;
@@ -286,9 +317,7 @@ public class ConfigActivity extends Activity {
             if (appDrawable != null) {
                 iconView.setImageDrawable(appDrawable);
             } else {
-                iconView.setImageResource(LaunchRouter.isCameraMode(mode) && configured
-                        ? R.drawable.ic_qs_camera
-                        : R.drawable.ic_qs_app);
+                iconView.setImageResource(CameraTileService.iconResForMode(mode, configured));
             }
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(34), dp(34));
             ilp.rightMargin = dp(10);
@@ -306,6 +335,10 @@ public class ConfigActivity extends Activity {
                 detail = "目标应用已卸载或不可启动：" + pkg;
             } else if (LaunchRouter.MODE_APP.equals(mode)) {
                 detail = "启动应用：" + pkg;
+            } else if (LaunchRouter.MODE_WIRELESS_ADB_TOGGLE.equals(mode)) {
+                detail = "无线 ADB 一键开关（当前" + (adbState.adbWifiEnabled ? "已开启" : "已关闭") + "）";
+            } else if (LaunchRouter.MODE_WIRELESS_ADB_SETTINGS.equals(mode)) {
+                detail = "直达系统「无线调试」设置页（查看 IP/端口/配对码）";
             } else {
                 detail = "相机模式：" + LaunchRouter.modeDisplayLabel(mode);
             }
@@ -361,148 +394,250 @@ public class ConfigActivity extends Activity {
     }
 
     private void showPickerDialog(final int slot) {
-        final Dialog dialog = new Dialog(this);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.requestFeature(Window.FEATURE_NO_TITLE);
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        // 严格单弹窗与防重入守卫：无论点击多快，最多只允许存在一个选择弹窗
+        if (isFinishing() || isDestroyed() || mPickerOpening
+                || (mActivePickerDialog != null && mActivePickerDialog.isShowing())) {
+            return;
         }
-
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(ui.chamfer(ui.card, ui.borderBright, ui.p.cutDp, true, 0));
-        box.addView(ui.hazardBar(4));
-
-        LinearLayout inner = new LinearLayout(this);
-        inner.setOrientation(LinearLayout.VERTICAL);
-        inner.setPadding(dp(16), dp(12), dp(16), dp(14));
-        if (ui.isEva()) {
-            inner.addView(ui.mono("SLOT 0" + slot + " // BIND TARGET", 10f, ui.accent, true));
-        }
-        inner.addView(makeText("为槽位 " + slot + " 选择快捷目标", 16, ui.text, true), lpMatchWrap(dp(3), dp(10)));
-        box.addView(inner);
-        box = inner;
-
-        EditText search = new EditText(this);
-        search.setHint("搜索已安装应用名称或包名…");
-        search.setHintTextColor(ui.muted);
-        search.setTextColor(ui.text);
-        search.setTextSize(14);
-        search.setSingleLine(true);
-        search.setPadding(dp(12), dp(9), dp(12), dp(9));
-        search.setBackground(rounded(ui.surface, 0, 10));
-        box.addView(search, lpMatchWrap(0, dp(10)));
-
-        final LinearLayout listBox = new LinearLayout(this);
-        listBox.setOrientation(LinearLayout.VERTICAL);
-
-        final List<AppOption> allOptions = buildPickerOptions();
-        if (!TextUtils.isEmpty(mAppLoadError)) {
-            TextView errTv = makeText("读取已安装应用失败：" + mAppLoadError + "（点此重试）", 12, ui.amber, false);
-            errTv.setPadding(dp(10), dp(8), dp(10), dp(8));
-            errTv.setBackground(rounded(ui.surface, 0, 10));
-            errTv.setOnClickListener(v -> {
-                mCachedApps = null;
-                dialog.dismiss();
-                showPickerDialog(slot);
-            });
-            box.addView(errTv, lpMatchWrap(0, dp(8)));
-        }
-        final List<View> optionViews = new ArrayList<>(allOptions.size());
-        for (final AppOption opt : allOptions) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(10), dp(9), dp(10), dp(9));
-            row.setBackground(rounded(ui.surface, 0, 10));
-
-            ImageView iv = new ImageView(this);
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            if (opt.icon != null) {
-                iv.setImageDrawable(opt.icon);
-            } else {
-                iv.setImageResource(LaunchRouter.isCameraMode(opt.mode)
-                        ? R.drawable.ic_qs_camera
-                        : R.drawable.ic_qs_app);
+        mPickerOpening = true;
+        try {
+            final Dialog dialog = new Dialog(this);
+            mActivePickerDialog = dialog;
+            Window w = dialog.getWindow();
+            if (w != null) {
+                w.requestFeature(Window.FEATURE_NO_TITLE);
+                w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             }
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(30), dp(30));
-            ilp.rightMargin = dp(10);
-            row.addView(iv, ilp);
 
-            LinearLayout txt = new LinearLayout(this);
-            txt.setOrientation(LinearLayout.VERTICAL);
-            txt.addView(makeText(opt.label, 14, ui.text, true));
-            String subText = LaunchRouter.MODE_APP.equals(opt.mode)
-                    ? opt.pkg
-                    : ("相机快捷模式 · " + LaunchRouter.modeDisplayLabel(opt.mode));
-            txt.addView(makeText(subText, 11, ui.muted, false));
-            row.addView(txt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout container = new LinearLayout(this);
+            container.setOrientation(LinearLayout.VERTICAL);
+            container.setBackground(ui.chamfer(ui.card, ui.borderBright, ui.p.cutDp, true, 0));
+            container.addView(ui.hazardBar(4));
 
-            row.setOnClickListener(new View.OnClickListener() {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(16), dp(12), dp(16), dp(14));
+            if (ui.isEva()) {
+                box.addView(ui.mono("SLOT 0" + slot + " // BIND TARGET", 10f, ui.accent, true));
+            }
+            box.addView(makeText("为槽位 " + slot + " 选择快捷目标", 16, ui.text, true), lpMatchWrap(dp(3), dp(10)));
+            container.addView(box);
+
+            final EditText search = new EditText(this);
+            search.setHint("搜索相机 / 无线 ADB / 应用名或包名…");
+            search.setHintTextColor(ui.muted);
+            search.setTextColor(ui.text);
+            search.setTextSize(14);
+            search.setSingleLine(true);
+            search.setPadding(dp(12), dp(9), dp(12), dp(9));
+            search.setBackground(rounded(ui.surface, 0, 10));
+            box.addView(search, lpMatchWrap(0, dp(10)));
+
+            final LinearLayout listBox = new LinearLayout(this);
+            listBox.setOrientation(LinearLayout.VERTICAL);
+
+            final List<AppOption> displayedOptions = new ArrayList<>();
+            final List<View> displayedViews = new ArrayList<>();
+
+            final Runnable applyFilter = () -> {
+                String q = search.getText() == null ? "" : search.getText().toString().trim().toLowerCase(Locale.ROOT);
+                for (int i = 0; i < displayedOptions.size() && i < displayedViews.size(); i++) {
+                    AppOption o = displayedOptions.get(i);
+                    boolean match = q.isEmpty() || o.keywordsLower.contains(q);
+                    displayedViews.get(i).setVisibility(match ? View.VISIBLE : View.GONE);
+                }
+            };
+
+            final Runnable populateList = () -> {
+                if (isFinishing() || isDestroyed() || !dialog.isShowing()) {
+                    return;
+                }
+                listBox.removeAllViews();
+                displayedOptions.clear();
+                displayedViews.clear();
+
+                // 1. 内置快捷动作立即展示（相机 4 项 + 无线 ADB 2 项）
+                List<AppOption> builtIns = buildBuiltInOptions();
+                for (AppOption opt : builtIns) {
+                    View row = buildPickerRow(slot, opt, dialog);
+                    listBox.addView(row, lpMatchWrap(0, dp(6)));
+                    displayedOptions.add(opt);
+                    displayedViews.add(row);
+                }
+
+                // 2. 已安装应用（若后台尚未加载完则先显示加载提示，完成后自动刷新）
+                List<AppOption> apps = mCachedApps;
+                if (apps == null) {
+                    TextView loadingTv = makeText("正在后台加载已安装应用列表…", 12, ui.muted, false);
+                    loadingTv.setGravity(Gravity.CENTER);
+                    loadingTv.setPadding(dp(10), dp(14), dp(10), dp(14));
+                    loadingTv.setBackground(rounded(ui.surface, 0, 10));
+                    listBox.addView(loadingTv, lpMatchWrap(dp(4), dp(6)));
+                } else {
+                    String err = mAppLoadError;
+                    if (!TextUtils.isEmpty(err)) {
+                        TextView errTv = makeText("读取已安装应用失败：" + err + "（点此重试）", 12, ui.amber, false);
+                        errTv.setPadding(dp(10), dp(8), dp(10), dp(8));
+                        errTv.setBackground(rounded(ui.surface, 0, 10));
+                        errTv.setOnClickListener(v -> {
+                            mCachedApps = null;
+                            prefetchAppsAsync(true);
+                        });
+                        listBox.addView(errTv, lpMatchWrap(0, dp(8)));
+                    }
+                    for (AppOption opt : apps) {
+                        View row = buildPickerRow(slot, opt, dialog);
+                        listBox.addView(row, lpMatchWrap(0, dp(6)));
+                        displayedOptions.add(opt);
+                        displayedViews.add(row);
+                    }
+                }
+                applyFilter.run();
+            };
+
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(listBox);
+            box.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360)));
+
+            TextView closeBtn = makeSmallButton("取消", ui.surface, ui.muted);
+            closeBtn.setOnClickListener(v -> dialog.dismiss());
+            box.addView(closeBtn, lpMatchWrap(dp(10), 0));
+
+            search.addTextChangedListener(new TextWatcher() {
                 @Override
-                public void onClick(View v) {
-                    bindSlot(slot, opt);
-                    dialog.dismiss();
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    applyFilter.run();
+                }
+
+                @Override
+                public void afterTextChanged(Editable s) {
                 }
             });
-            listBox.addView(row, lpMatchWrap(0, dp(6)));
-            optionViews.add(row);
-        }
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(listBox);
-        box.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360)));
-
-        TextView closeBtn = makeSmallButton("取消", ui.surface, ui.muted);
-        closeBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dialog.dismiss();
-            }
-        });
-        box.addView(closeBtn, lpMatchWrap(dp(10), 0));
-
-        search.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                String q = s == null ? "" : s.toString().trim().toLowerCase(Locale.ROOT);
-                for (int i = 0; i < allOptions.size(); i++) {
-                    AppOption o = allOptions.get(i);
-                    boolean match = q.isEmpty() || o.labelLower.contains(q) || o.pkgLower.contains(q);
-                    optionViews.get(i).setVisibility(match ? View.VISIBLE : View.GONE);
+            dialog.setOnDismissListener(d -> {
+                if (mActivePickerDialog == dialog) {
+                    mActivePickerDialog = null;
                 }
-            }
+                mPickerOpening = false;
+                synchronized (mAppsLock) {
+                    mAppsReadyWaiters.remove(populateList);
+                }
+            });
 
-            @Override
-            public void afterTextChanged(Editable s) {
+            dialog.setContentView(container);
+            if (w != null) {
+                w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+                w.setDimAmount(0.65f);
             }
-        });
+            dialog.show();
+            populateList.run();
 
-        dialog.setContentView((View) box.getParent());
-        if (w != null) {
-            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
-            w.setDimAmount(0.65f);
+            if (mCachedApps == null) {
+                synchronized (mAppsLock) {
+                    if (mCachedApps == null) {
+                        mAppsReadyWaiters.add(populateList);
+                    }
+                }
+                prefetchAppsAsync(false);
+            }
+        } catch (Throwable t) {
+            mActivePickerDialog = null;
+            mPickerOpening = false;
+            Toast.makeText(this, "打开选择列表失败：" + t.getMessage(), Toast.LENGTH_SHORT).show();
         }
-        dialog.show();
     }
 
-    private List<AppOption> buildPickerOptions() {
-        List<AppOption> result = new ArrayList<>();
-        // 顶部固定 4 个常用相机快捷动作
-        result.add(new AppOption(LaunchRouter.MODE_STILL, "", "相机 · 默认拍照", null));
-        result.add(new AppOption(LaunchRouter.MODE_VIDEO, "", "相机 · 直接录像", null));
-        result.add(new AppOption(LaunchRouter.MODE_SELFIE, "", "相机 · 前置自拍", null));
-        result.add(new AppOption(LaunchRouter.MODE_MIUI_DIRECT, LaunchRouter.PKG_MIUI_CAMERA, "相机 · 直达小米相机", null));
+    private View buildPickerRow(final int slot, final AppOption opt, final Dialog dialog) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(9), dp(10), dp(9));
+        row.setBackground(rounded(ui.surface, 0, 10));
 
-        if (mCachedApps == null) {
-            mCachedApps = loadInstalledApps();
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        if (opt.icon != null) {
+            iv.setImageDrawable(opt.icon);
+        } else {
+            iv.setImageResource(CameraTileService.iconResForMode(opt.mode, true));
         }
-        result.addAll(mCachedApps);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(30), dp(30));
+        ilp.rightMargin = dp(10);
+        row.addView(iv, ilp);
+
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.addView(makeText(opt.label, 14, ui.text, true));
+        String subText;
+        if (LaunchRouter.MODE_APP.equals(opt.mode)) {
+            subText = opt.pkg;
+        } else if (LaunchRouter.MODE_WIRELESS_ADB_TOGGLE.equals(opt.mode)) {
+            subText = "一键切换系统无线调试（adb_wifi_enabled）";
+        } else if (LaunchRouter.MODE_WIRELESS_ADB_SETTINGS.equals(opt.mode)) {
+            subText = "直达系统「无线调试」页面（查看 IP/端口/配对码）";
+        } else {
+            subText = "相机快捷模式 · " + LaunchRouter.modeDisplayLabel(opt.mode);
+        }
+        txt.addView(makeText(subText, 11, ui.muted, false));
+        row.addView(txt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        row.setOnClickListener(v -> {
+            bindSlot(slot, opt);
+            dialog.dismiss();
+        });
+        return row;
+    }
+
+    private List<AppOption> buildBuiltInOptions() {
+        List<AppOption> result = new ArrayList<>();
+        result.add(new AppOption(LaunchRouter.MODE_WIRELESS_ADB_TOGGLE, "",
+                "无线 ADB · 一键开关", "adb wireless wifi 无线调试 开关 wx", null));
+        result.add(new AppOption(LaunchRouter.MODE_WIRELESS_ADB_SETTINGS, LaunchRouter.PKG_SETTINGS,
+                "无线 ADB · 无线调试页面", "adb wireless wifi 无线调试 设置 端口 配对 wx", null));
+        result.add(new AppOption(LaunchRouter.MODE_STILL, "",
+                "相机 · 默认拍照", "camera still 拍照 xj", null));
+        result.add(new AppOption(LaunchRouter.MODE_VIDEO, "",
+                "相机 · 直接录像", "camera video 录像 xj", null));
+        result.add(new AppOption(LaunchRouter.MODE_SELFIE, "",
+                "相机 · 前置自拍", "camera selfie 自拍 xj", null));
+        result.add(new AppOption(LaunchRouter.MODE_MIUI_DIRECT, LaunchRouter.PKG_MIUI_CAMERA,
+                "相机 · 直达小米相机", "camera miui 小米相机 xj", null));
         return result;
+    }
+
+    private void prefetchAppsAsync(boolean forceRefresh) {
+        synchronized (mAppsLock) {
+            if (mAppsLoading) return;
+            if (!forceRefresh && mCachedApps != null) return;
+            mAppsLoading = true;
+        }
+        Thread t = new Thread(() -> {
+            List<AppOption> loaded = loadInstalledApps();
+            List<Runnable> waiters;
+            synchronized (mAppsLock) {
+                mCachedApps = loaded;
+                mAppsLoading = false;
+                waiters = new ArrayList<>(mAppsReadyWaiters);
+                mAppsReadyWaiters.clear();
+            }
+            if (!waiters.isEmpty() && !isFinishing() && !isDestroyed()) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    for (Runnable r : waiters) {
+                        try {
+                            r.run();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            }
+        }, "qs-apps-loader");
+        t.setDaemon(true);
+        t.start();
     }
 
     private List<AppOption> loadInstalledApps() {
@@ -524,7 +659,7 @@ public class ConfigActivity extends Activity {
                         icon = ri.loadIcon(pm);
                     } catch (Throwable ignored) {
                     }
-                    map.put(pkg, new AppOption(LaunchRouter.MODE_APP, pkg, label, icon));
+                    map.put(pkg, new AppOption(LaunchRouter.MODE_APP, pkg, label, null, icon));
                 }
             }
         } catch (Throwable t) {
@@ -543,9 +678,9 @@ public class ConfigActivity extends Activity {
     }
 
     private void bindSlot(int slot, AppOption opt) {
-        String tileLabel = LaunchRouter.isCameraMode(opt.mode)
-                ? CameraTileService.defaultCameraLabel(opt.mode, slot)
-                : opt.label;
+        String tileLabel = LaunchRouter.MODE_APP.equals(opt.mode)
+                ? opt.label
+                : CameraTileService.defaultModeLabel(opt.mode, slot);
         getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(CameraTileService.keyMode(slot), opt.mode)
@@ -590,11 +725,28 @@ public class ConfigActivity extends Activity {
         }
     }
 
+    private void refreshAllActiveTiles() {
+        try {
+            TileService.requestListeningState(this, new ComponentName(this, AdbToggleTileService.class));
+        } catch (Throwable ignored) {
+        }
+        SharedPreferences prefs = getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE);
+        for (int slot = 1; slot <= CameraTileService.MAX_SLOTS; slot++) {
+            if (CameraTileService.isSlotConfigured(prefs, slot)) {
+                requestTileRefresh(slot);
+            }
+        }
+    }
+
     private void testLaunchSlot(int slot) {
         SharedPreferences prefs = getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE);
         String mode = prefs.getString(CameraTileService.keyMode(slot), LaunchRouter.MODE_STILL);
         String pkg = prefs.getString(CameraTileService.keyPkg(slot), "");
         LaunchRouter.LaunchSpec spec = LaunchRouter.resolve(mode, pkg, false, true);
+        if (spec.isWirelessAdbToggle) {
+            toggleWirelessAdbNow();
+            return;
+        }
         try {
             Intent i = CameraTileService.buildLaunchIntent(this, spec);
             if (i != null) {
@@ -611,7 +763,7 @@ public class ConfigActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(CameraTileService.PREF_NAME, Context.MODE_PRIVATE);
         String mode = prefs.getString(CameraTileService.keyMode(slot), LaunchRouter.MODE_STILL);
         final String label = CameraTileService.getSlotLabel(prefs, slot);
-        int iconRes = LaunchRouter.isCameraMode(mode) ? R.drawable.ic_qs_camera : R.drawable.ic_qs_app;
+        int iconRes = CameraTileService.iconResForMode(mode, true);
         requestAddTileService(new ComponentName(this, CameraTileService.serviceClassForSlot(slot)), label, iconRes);
     }
 
@@ -633,17 +785,29 @@ public class ConfigActivity extends Activity {
                 granted ? ui.green : ui.yellow, ui.p.cutDp));
 
         if (anyOn) {
-            mAdbToggleBtn.setText("真实关闭 ADB");
+            mAdbToggleBtn.setText("关闭全部 ADB");
             mAdbToggleBtn.setBackground(rounded(ui.accent, 0, 10));
             mAdbToggleBtn.setTextColor(ui.textOnAccent);
         } else {
-            mAdbToggleBtn.setText("恢复 ADB 开关");
+            mAdbToggleBtn.setText("恢复 ADB");
             mAdbToggleBtn.setBackground(rounded(ui.greenSoft, ui.green, 10));
             mAdbToggleBtn.setTextColor(ui.green);
         }
 
+        if (mWirelessAdbToggleBtn != null) {
+            if (st.adbWifiEnabled) {
+                mWirelessAdbToggleBtn.setText("关闭无线 ADB");
+                mWirelessAdbToggleBtn.setBackground(rounded(ui.yellowSoft, ui.yellow, 10));
+                mWirelessAdbToggleBtn.setTextColor(ui.yellow);
+            } else {
+                mWirelessAdbToggleBtn.setText("开启无线 ADB");
+                mWirelessAdbToggleBtn.setBackground(rounded(ui.surface, 0, 10));
+                mWirelessAdbToggleBtn.setTextColor(ui.text);
+            }
+        }
+
         if (granted) {
-            mAdbHintText.setText("点击磁贴可真实关闭 USB 调试、无线调试与开发者选项，再次点击自动恢复原快照。");
+            mAdbHintText.setText("可一键开关全部调试或单独开关无线 ADB；槽位 1~6 也可直接绑定「无线 ADB 开关」或「无线调试页面」。");
         } else {
             mAdbHintText.setText("免 Root 一次性授权：adb shell pm grant " + getPackageName()
                     + " android.permission.WRITE_SECURE_SETTINGS");
@@ -654,16 +818,34 @@ public class ConfigActivity extends Activity {
         mAdbToggleBtn.setEnabled(false);
         new Thread(() -> {
             AdbSettingsController.ToggleResult res = AdbSettingsController.toggle(getApplicationContext());
-            try {
-                TileService.requestListeningState(this, new ComponentName(this, AdbToggleTileService.class));
-            } catch (Throwable ignored) {
-            }
+            refreshAllActiveTiles();
             runOnUiThread(() -> {
                 mAdbToggleBtn.setEnabled(true);
                 renderAdbCard();
+                renderSlots();
                 Toast.makeText(this, res.message, Toast.LENGTH_SHORT).show();
             });
         }, "qs-adb-ui-toggle").start();
+    }
+
+    private void toggleWirelessAdbNow() {
+        if (mWirelessAdbToggleBtn != null) mWirelessAdbToggleBtn.setEnabled(false);
+        new Thread(() -> {
+            AdbSettingsController.ToggleResult res = AdbSettingsController.toggleWirelessAdb(getApplicationContext());
+            refreshAllActiveTiles();
+            runOnUiThread(() -> {
+                if (mWirelessAdbToggleBtn != null) mWirelessAdbToggleBtn.setEnabled(true);
+                renderAdbCard();
+                renderSlots();
+                Toast.makeText(this, res.message, Toast.LENGTH_SHORT).show();
+                if (!res.success && res.needsPermission) {
+                    try {
+                        startActivity(CameraTileService.buildWirelessAdbSettingsIntent(this));
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }, "qs-wireless-adb-ui-toggle").start();
     }
 
     private void requestAddTileService(ComponentName cn, final String label, int iconRes) {
