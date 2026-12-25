@@ -61,4 +61,5 @@ fi
   --out "$OUT/QsCameraTile.apk" "$OUT/aligned.apk"
 
 "$BT/apksigner" verify --print-certs "$OUT/QsCameraTile.apk" | head -n 4
+rm -f "$OUT/base.apk" "$OUT/aligned.apk" "$OUT/res.zip" "$OUT"/*.idsig
 ls -lh "$OUT/QsCameraTile.apk"
